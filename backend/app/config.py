@@ -7,10 +7,14 @@ raises an error that names it, so nothing falls back to a hardcoded value.
 from functools import lru_cache
 
 from pydantic import SecretStr
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # Without this, the error for a missing variable prints the other values,
+    # including API keys.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     # SecretStr shows as ********** if it is ever printed or logged.
     database_url: SecretStr
 
