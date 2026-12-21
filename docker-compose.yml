@@ -31,6 +31,8 @@ services:
     volumes:
       # Shares your code into the container so edits show up without a rebuild.
       - ./backend:/app
+      # Cloned repos. Outside /app, so new .py files don't trigger a reload.
+      - ./data:/data
     depends_on:
       db:
         condition: service_healthy

@@ -10,6 +10,9 @@ __pycache__/
 .venv/
 venv/
 
+# Cloned repos
+data/
+
 # Editors and OS
 .vscode/
 .idea/

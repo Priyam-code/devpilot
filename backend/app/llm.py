@@ -144,7 +144,7 @@ def check_chat() -> str | None:
         )
         _chat(client, [{"role": "user", "content": "Reply with: ok"}])
     except (OpenAIError, LLMError) as exc:
-        return _safe_message(exc)
+        return safe_message(exc)
     return None
 
 
@@ -154,11 +154,11 @@ def check_embeddings() -> tuple[int | None, str | None]:
         client = _gemini_client().with_options(timeout=HEALTH_TIMEOUT_SECONDS)
         [vector] = _embed_batch(client, ["ok"], max_tries=1)
     except (OpenAIError, LLMError) as exc:
-        return None, _safe_message(exc)
+        return None, safe_message(exc)
     return len(vector), None
 
 
-def _safe_message(exc: Exception) -> str:
+def safe_message(exc: Exception) -> str:
     """Return the error text with any API key removed."""
     message = str(exc)
     settings = get_settings()
