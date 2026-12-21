@@ -39,4 +39,4 @@ I'm building this to learn production AI engineering.
 - Logs: docker compose logs api
 
 ## Status
-Phase 1A done
+Phase 1B done
