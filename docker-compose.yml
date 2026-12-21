@@ -1,0 +1,39 @@
+services:
+  # Postgres with the pgvector extension available.
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      # Local development login only. Must match DATABASE_URL in .env.
+      POSTGRES_USER: devpilot
+      POSTGRES_PASSWORD: devpilot
+      POSTGRES_DB: devpilot
+    ports:
+      # 127.0.0.1 means only this computer can connect.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Keeps the data when the container is removed or rebuilt.
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      # -h forces a network check, which only passes once first-time setup is done.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U devpilot -d devpilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The FastAPI backend.
+  api:
+    build: ./backend
+    # Same server as the Dockerfile, plus --reload to pick up code changes.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    env_file: .env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Shares your code into the container so edits show up without a rebuild.
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:
