@@ -5,8 +5,9 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException
 from openai import OpenAIError
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
+from app.agents.triage import IssueUnavailable, TriageFailed, TriageResult, triage
 from app.db import check_database, init_db
 from app.ingest.ingest import (
     CloneError,
@@ -110,3 +111,25 @@ def ask_question(request: AskRequest) -> Answer:
     except (OpenAIError, LLMError) as exc:
         detail = f"Answering failed: {safe_message(exc)}"
         raise HTTPException(502, detail) from exc
+
+
+class TriageRequest(BaseModel):
+    # A GitHub repo as owner/name, for example pallets/itsdangerous.
+    repo: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$")]
+    issue_number: Annotated[int, Field(ge=1, le=2_147_483_647)]
+
+
+# Can take a few minutes, because the agent waits when Groq's limit is reached.
+@app.post("/triage")
+def triage_issue(request: TriageRequest) -> TriageResult:
+    """Let the agent investigate a GitHub issue. Returns its answer and steps."""
+    try:
+        return triage(request.repo, request.issue_number)
+    except RepoNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RepoNotReady as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except IssueUnavailable as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except TriageFailed as exc:
+        raise HTTPException(502, str(exc)) from exc

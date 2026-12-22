@@ -1,0 +1,92 @@
+{
+  "created_at": "2026-12-22T09:52:36+00:00",
+  "model": "openai/gpt-oss-120b",
+  "dataset": "itsdangerous_triage",
+  "scores": {
+    "issues": 3,
+    "label_accuracy": 1.0,
+    "found_fixed_file": 1.0,
+    "average_files_listed": 1.67,
+    "average_steps": 6.33,
+    "hit_step_limit": [
+      150,
+      74
+    ],
+    "failed": [],
+    "baselines": {
+      "label": "feature",
+      "label_accuracy": 0.333,
+      "files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/timed.py"
+      ],
+      "found_fixed_file": 0.333
+    }
+  },
+  "results": [
+    {
+      "issue_number": 375,
+      "title": "use of `hashlib.sha1` causes issue in FIPS build",
+      "expected_label": "bug",
+      "label": "bug",
+      "fixed_files": [
+        "src/itsdangerous/signer.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/signer.py"
+      ],
+      "found": [
+        "src/itsdangerous/signer.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue reports that importing `hashlib.sha1` at module import time crashes on FIPS\u2011only Python builds where SHA\u20111 is disabled. The code adds a `_lazy_sha1` helper and sets `HMACAlgorithm.default_digest_method` to use it lazily, preventing the import error and allowing overrides. This fixes the compatibility bug.",
+      "steps_used": 3,
+      "error": null,
+      "run_id": 4
+    },
+    {
+      "issue_number": 150,
+      "title": "Return timezone-aware datetime values",
+      "expected_label": "feature",
+      "label": "feature",
+      "fixed_files": [
+        "src/itsdangerous/timed.py",
+        "src/itsdangerous/exc.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/timed.py",
+        "src/itsdangerous/exc.py"
+      ],
+      "found": [
+        "src/itsdangerous/timed.py",
+        "src/itsdangerous/exc.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue asks for TimestampSigner to return timezone\u2011aware datetime objects rather than naive ones. The code already implements this by using datetime.fromtimestamp with tz=timezone.utc and updates related exception documentation.",
+      "steps_used": 8,
+      "error": null,
+      "run_id": 5
+    },
+    {
+      "issue_number": 74,
+      "title": "Serializer.load_payload overrides in subclasses have incompatible signatures",
+      "expected_label": "bug",
+      "label": "bug",
+      "fixed_files": [
+        "src/itsdangerous/url_safe.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "found": [
+        "src/itsdangerous/url_safe.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue reports that subclasses of Serializer (e.g., URLSafeSerializerMixin and JSONWebSignatureSerializer) override load_payload with signatures that do not match the base class, breaking mypy's stricter function\u2011signature checks. The code shows Serializer.load_payload expects a payload and optional serializer kw\u2011arg, while URLSafeSerializerMixin adds *args and keeps the serializer kw\u2011arg, and other subclasses replace the kw\u2011arg entirely, leading to incompatibility.",
+      "steps_used": 8,
+      "error": null,
+      "run_id": 6
+    }
+  ]
+}

@@ -27,8 +27,8 @@ services:
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     env_file: .env
     environment:
-      # Lets scripts outside /app, like the evals, import the app package.
-      PYTHONPATH: /app
+      # Where Python looks for our code: the app package and the MCP servers.
+      PYTHONPATH: /app:/mcp-servers
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -38,6 +38,8 @@ services:
       - ./data:/data
       # The retrieval evals, and the results they save.
       - ./evals:/evals
+      # MCP servers: small programs that give the agents tools.
+      - ./mcp-servers:/mcp-servers
     depends_on:
       db:
         condition: service_healthy

@@ -78,6 +78,34 @@ CREATE TABLE IF NOT EXISTS query_embeddings (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (model, question_hash)
 );
+
+-- One row per run of the triage agent. The answer columns stay empty until the
+-- run is done.
+CREATE TABLE IF NOT EXISTS triage_runs (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    repo_id bigint NOT NULL REFERENCES repos (id) ON DELETE CASCADE,
+    issue_number integer NOT NULL,
+    status text NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+    error text,
+    label text,
+    relevant_files text[],
+    summary text,
+    confidence text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Everything the agent thought, did and saw during a run, in order of id.
+CREATE TABLE IF NOT EXISTS triage_steps (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id bigint NOT NULL REFERENCES triage_runs (id) ON DELETE CASCADE,
+    step integer NOT NULL,
+    kind text NOT NULL,
+    tool text,
+    content text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS triage_steps_run_id_idx ON triage_steps (run_id);
 """
 
 

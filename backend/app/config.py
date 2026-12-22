@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     gemini_base_url: str
     embed_model: str
 
+    # Only the triage agent needs this, so the rest of the app works without it.
+    github_token: SecretStr = SecretStr("")
+
     # How /ask finds code, and how many chunks it sends to the chat model.
     search_method: Literal["vector", "hybrid"] = "vector"
     top_k: int = Field(default=10, ge=1, le=50)
