@@ -1,5 +1,8 @@
-"""Fixtures shared by the tests that need a database."""
+"""Fixtures shared by several test files."""
 
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
 import psycopg
@@ -32,7 +35,7 @@ def conn(test_db_url, monkeypatch):
     db.init_db()
     with db.connect() as conn:
         assert conn.info.dbname == TEST_DB
-        conn.execute("TRUNCATE repos, query_embeddings CASCADE")
+        conn.execute("TRUNCATE repos, query_embeddings, proposed_actions CASCADE")
         yield conn
 
 
@@ -59,3 +62,34 @@ def add_repo(conn):
         return repo_id
 
     return add
+
+
+@pytest.fixture
+def groq():
+    """Sends the scripted replies in order, repeating the last one."""
+    fake = SimpleNamespace(replies=[], requests=[])
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers["content-length"])
+            fake.requests.append(json.loads(self.rfile.read(length)))
+            number = min(len(fake.requests), len(fake.replies))
+            status, body = fake.replies[number - 1]
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.send_header("retry-after", "0.01")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    # Checks for shutdown every 10 ms, so each test ends quickly.
+    threading.Thread(target=server.serve_forever, args=[0.01], daemon=True).start()
+    fake.url = f"http://127.0.0.1:{server.server_port}/v1"
+    yield fake
+    server.shutdown()
+    server.server_close()

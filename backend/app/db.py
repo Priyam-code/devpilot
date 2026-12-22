@@ -106,6 +106,30 @@ CREATE TABLE IF NOT EXISTS triage_steps (
 );
 
 CREATE INDEX IF NOT EXISTS triage_steps_run_id_idx ON triage_steps (run_id);
+
+-- What the agent wants to do on GitHub. Nothing happens until a person approves.
+CREATE TABLE IF NOT EXISTS proposed_actions (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    repo text NOT NULL,
+    issue_number integer NOT NULL,
+    action text NOT NULL CHECK (action IN ('add_label', 'post_comment')),
+    details jsonb NOT NULL,
+    reason text NOT NULL,
+    status text NOT NULL
+        CHECK (status IN ('pending', 'approved', 'rejected', 'done', 'failed')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    decided_at timestamptz
+);
+
+-- Every proposal, decision and result. The app only ever adds rows here.
+CREATE TABLE IF NOT EXISTS audit_log (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    action_id bigint NOT NULL REFERENCES proposed_actions (id),
+    event text NOT NULL
+        CHECK (event IN ('proposed', 'approved', 'rejected', 'done', 'failed')),
+    details text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
 """
 
 

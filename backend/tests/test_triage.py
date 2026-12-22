@@ -1,16 +1,15 @@
 """Tests for the triage agent.
 
-A small web server on this machine plays the part of Groq, so LangChain and
-LangGraph run for real. GitHub and the embeddings are mocked.
+A small web server on this machine plays the part of Groq (see conftest.py), so
+LangChain and LangGraph run for real. GitHub and the embeddings are mocked.
 """
 
 import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from fakes import KEY, error, says
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from mcp import Client
@@ -23,42 +22,14 @@ from app.main import app
 from github_mcp import github
 from github_mcp.server import mcp
 
-KEY = "fake-groq-key"
 ANSWER = {
     "label": "bug",
     "relevant_files": ["app/a.py"],
     "summary": "It breaks. The code shows why.",
+    "reply": "Thanks, you found a bug.",
 }
 # Our code adds the confidence. It's medium when the agent only searched.
 RESULT = ANSWER | {"confidence": "medium"}
-
-
-def says(content=None, reasoning=None, calls=()):
-    """A reply from the chat model. calls is a list of (tool, arguments)."""
-    message = {"role": "assistant", "content": content, "reasoning": reasoning}
-    if calls:
-        message["tool_calls"] = [
-            {
-                "id": f"call{n}",
-                "type": "function",
-                "function": {
-                    "name": name,
-                    "arguments": args if isinstance(args, str) else json.dumps(args),
-                },
-            }
-            for n, (name, args) in enumerate(calls)
-        ]
-    return 200, {
-        "id": "1",
-        "object": "chat.completion",
-        "created": 1,
-        "model": "chat-model",
-        "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
-    }
-
-
-def error(status, code, **extra):
-    return status, {"error": {"message": f"{code} {KEY}", "code": code} | extra}
 
 
 GARBLED = error(400, None, failed_generation="<|oops|>")
@@ -69,37 +40,7 @@ def final(**changes):
 
 
 SEARCH = says(calls=[("search_code", {"query": "load"})])
-
-
-@pytest.fixture
-def groq():
-    """Sends the scripted replies in order, repeating the last one."""
-    fake = SimpleNamespace(replies=[], requests=[])
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            length = int(self.headers["content-length"])
-            fake.requests.append(json.loads(self.rfile.read(length)))
-            number = min(len(fake.requests), len(fake.replies))
-            status, body = fake.replies[number - 1]
-            data = json.dumps(body).encode()
-            self.send_response(status)
-            self.send_header("content-type", "application/json")
-            self.send_header("content-length", str(len(data)))
-            self.send_header("retry-after", "0.01")
-            self.end_headers()
-            self.wfile.write(data)
-
-        def log_message(self, *args):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    # Checks for shutdown every 10 ms, so each test ends quickly.
-    threading.Thread(target=server.serve_forever, args=[0.01], daemon=True).start()
-    fake.url = f"http://127.0.0.1:{server.server_port}/v1"
-    yield fake
-    server.shutdown()
-    server.server_close()
+OTHER_SEARCH = says(calls=[("search_code", {"query": "other"})])
 
 
 @pytest.fixture(autouse=True)
@@ -248,10 +189,11 @@ def test_what_the_model_is_sent(repo_id, groq):
     assert last["response_format"]["json_schema"]["strict"] is True
     # Our code decides the confidence, so the model isn't asked for it.
     schema = last["response_format"]["json_schema"]["schema"]
-    assert set(schema["properties"]) == {"label", "relevant_files", "summary"}
+    assert set(schema["properties"]) == {"label", "relevant_files", "summary", "reply"}
     text = last["messages"][1]["content"]
     assert "It breaks when I load." in text and "def load()" in text
     assert "My plan" in text and "turns left" not in text
+    assert text.endswith(triage.ANSWER_NOW)
 
 
 def test_stops_after_8_model_calls(repo_id, groq):
@@ -355,15 +297,31 @@ def test_unreadable_tool_arguments(repo_id, groq):
     assert "not valid JSON" in groq.requests[1]["messages"][-2]["content"]
 
 
-def test_repeated_search_is_refused(repo_id, groq, embed):
+def test_repeated_search_goes_straight_to_the_answer(repo_id, groq, embed):
     again = says(calls=[("search_code", {"query": " LOAD "})])
-    groq.replies = [SEARCH, again, says("Done."), final()]
+    groq.replies = [SEARCH, again, final()]
 
     response = post()
 
-    assert (2, "error", "search_code") in steps_of(response)
-    assert "You already did this search" in groq.requests[2]["messages"][-2]["content"]
+    assert response.json()["result"] == RESULT
+    assert steps_of(response)[-3:] == [
+        (2, "tool_call", "search_code"),
+        (2, "error", "search_code"),
+        (3, "answer", None),
+    ]
+    assert len(groq.requests) == 3
     assert embed.call_count == 1
+
+
+def test_repeat_next_to_a_new_search_carries_on(repo_id, groq):
+    queries = [("search_code", {"query": q}) for q in ("load", "new")]
+    groq.replies = [SEARCH, says(calls=queries), says("Done."), final()]
+
+    assert post().json()["result"] == RESULT
+
+    sent = [m["content"] for m in groq.requests[2]["messages"][-3:-1]]
+    assert sent[0] == "Error: You already did this search"
+    assert "def load()" in sent[1]
 
 
 def test_failed_search_can_be_tried_again(repo_id, groq, embed):
@@ -423,7 +381,7 @@ def test_garbled_reply_counts_as_a_step(repo_id, groq, garbled):
 
 def test_garbled_reply_after_a_search_keeps_what_was_found(repo_id, groq):
     # What happened on the first real run.
-    groq.replies = [SEARCH, SEARCH, GARBLED, says("Done."), final()]
+    groq.replies = [SEARCH, OTHER_SEARCH, GARBLED, says("Done."), final()]
 
     response = post()
 
@@ -548,18 +506,27 @@ def test_fit_conversation_shortens_everything_if_it_must():
     fitted = triage.fit_conversation(messages)
 
     assert fitted[:2] == messages[:2]
-    assert len(triage.as_text(fitted)) <= triage.MAX_CONVERSATION_CHARS
+    assert sum(map(triage.message_size, fitted)) <= triage.MAX_CONVERSATION_CHARS
 
 
-def test_as_text_leaves_out_the_rules():
+def test_findings_do_not_look_like_tool_calls():
+    calls = [
+        {"name": "search_code", "args": {"query": "load"}, "id": "1"},
+        {"name": "get_file", "args": {"path": "gone.py"}, "id": "2"},
+    ]
     messages = [
         SystemMessage("rules"),
-        HumanMessage("issue"),
-        AIMessage("hm", tool_calls=[{"name": "t", "args": {"a": 1}, "id": "1"}]),
-        ToolMessage("found", tool_call_id="1", name="t"),
+        HumanMessage("the issue"),
+        AIMessage("hm", tool_calls=calls),
+        ToolMessage("def load", tool_call_id="1", name="search_code"),
+        ToolMessage("Error: no", tool_call_id="2", name="get_file", status="error"),
+        HumanMessage(triage.TRY_AGAIN),
     ]
-    assert triage.as_text(messages) == (
-        "issue\n\nhm\n\nCalled t({'a': 1})\n\nResult of t:\nfound"
+    assert triage.findings(messages) == (
+        "<issue>\nthe issue\n</issue>\n\n"
+        "<notes>\nhm\n</notes>\n\n"
+        '<found by="load">\ndef load\n</found>\n\n'
+        f"{triage.ANSWER_NOW}"
     )
 
 

@@ -52,6 +52,8 @@ SEARCH_CODE = {
 class ToolResult:
     text: str
     is_error: bool = False
+    # The agent asked for a search it already did.
+    is_repeat: bool = False
 
 
 class Toolbox:
@@ -122,8 +124,9 @@ class Toolbox:
         search = query.strip().lower()
         if search in self._searches:
             return ToolResult(
-                "You already did this search. Use what it found, or try something else",
+                "You already did this search",
                 is_error=True,
+                is_repeat=True,
             )
         try:
             # In a thread, so the connection to the MCP server isn't held up.

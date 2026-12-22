@@ -27,7 +27,11 @@ def known(number, label="bug", files=("a.py",)):
 
 def answers(label="bug", files=("a.py",), steps=3):
     result = Triage(
-        label=label, relevant_files=list(files), summary="It breaks.", confidence="high"
+        label=label,
+        relevant_files=list(files),
+        summary="It breaks.",
+        reply="Thanks.",
+        confidence="high",
     )
     return TriageResult(5, result, [Step(steps, "answer", None, "{}")])
 

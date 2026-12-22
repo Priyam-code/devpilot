@@ -3,6 +3,9 @@
 An agent starts it with "python -m github_mcp.server" and talks to it through
 stdin and stdout, so nothing here may print().
 
+Never add tools here that write to GitHub. Those belong in write_server.py, which
+the agent can't reach.
+
 The model sees each tool's name, docstring and argument types.
 """
 
@@ -13,17 +16,9 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from github_mcp import github
+from github_mcp.github import Repo
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
-
-# Letters, digits, ".", "_" and "-", but not a name made only of dots.
-Repo = Annotated[
-    str,
-    Field(
-        pattern=r"^[A-Za-z0-9_-]+/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$",
-        description="The repo as owner/name, for example pallets/itsdangerous",
-    ),
-]
 
 mcp = MCPServer(
     "github",

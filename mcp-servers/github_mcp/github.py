@@ -4,16 +4,25 @@ Problems are raised as ToolError, whose message the model gets to read.
 """
 
 import base64
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 import httpx2
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from github_mcp.config import get_settings
 
 TIMEOUT_SECONDS = 20
+
+# Letters, digits, ".", "_" and "-", but not a name made only of dots.
+Repo = Annotated[
+    str,
+    Field(
+        pattern=r"^[A-Za-z0-9_-]+/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+        description="The repo as owner/name, for example pallets/itsdangerous",
+    ),
+]
 
 MAX_TITLE_CHARS = 200
 MAX_BODY_CHARS = 4_000
@@ -169,15 +178,19 @@ def _client() -> httpx2.AsyncClient:
         raise ToolError("GITHUB_TOKEN is not set in .env")
     return httpx2.AsyncClient(
         base_url=settings.github_api_url,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-        },
+        headers=headers(token),
         timeout=TIMEOUT_SECONDS,
         # A renamed repo redirects to its new name. The token is not sent along
         # if a redirect leads to a different site.
         follow_redirects=True,
     )
+
+
+def headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+    }
 
 
 async def _get(
@@ -189,10 +202,11 @@ async def _get(
         raise ToolError(f"Could not reach GitHub ({type(exc).__name__})") from exc
     if response.is_success:
         return response.json()
-    raise ToolError(_explain(response))
+    raise ToolError(explain(response, "GITHUB_TOKEN", "read"))
 
 
-def _explain(response: httpx2.Response) -> str:
+def explain(response: httpx2.Response, token_name: str, action: str) -> str:
+    """Turn an error from GitHub into a message without any secrets."""
     status = response.status_code
     out_of_requests = response.headers.get("x-ratelimit-remaining") == "0"
     if status == 429 or (
@@ -200,9 +214,9 @@ def _explain(response: httpx2.Response) -> str:
     ):
         return "GitHub's rate limit is used up. Try again later."
     if status == 401:
-        return "GitHub rejected the token. Check GITHUB_TOKEN in .env."
+        return f"GitHub rejected the token. Check {token_name} in .env."
     if status == 403:
-        return "The GitHub token is not allowed to read this."
+        return f"The GitHub token is not allowed to {action} this."
     if status == 404:
         return "Not found on GitHub. Check the name, or the repo may be private."
     if status == 410:

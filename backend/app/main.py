@@ -1,13 +1,17 @@
 """The FastAPI application."""
 
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from openai import OpenAIError
 from pydantic import BaseModel, Field, StringConstraints
 
+from app import approvals
 from app.agents.triage import IssueUnavailable, TriageFailed, TriageResult, triage
+from app.approvals import Action, ActionNotFound, AlreadyDecided, Decision
 from app.db import check_database, init_db
 from app.ingest.ingest import (
     CloneError,
@@ -119,12 +123,21 @@ class TriageRequest(BaseModel):
     issue_number: Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 
+@dataclass(frozen=True)
+class TriageResponse(TriageResult):
+    # Waiting for a person to approve or reject them.
+    actions: list[Action]
+
+
 # Can take a few minutes, because the agent waits when Groq's limit is reached.
 @app.post("/triage")
-def triage_issue(request: TriageRequest) -> TriageResult:
-    """Let the agent investigate a GitHub issue. Returns its answer and steps."""
+def triage_issue(request: TriageRequest) -> TriageResponse:
+    """Let the agent investigate a GitHub issue, and propose a label and comment.
+
+    Nothing is written to GitHub. The proposals wait in GET /actions.
+    """
     try:
-        return triage(request.repo, request.issue_number)
+        done = triage(request.repo, request.issue_number)
     except RepoNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except RepoNotReady as exc:
@@ -133,3 +146,48 @@ def triage_issue(request: TriageRequest) -> TriageResult:
         raise HTTPException(400, str(exc)) from exc
     except TriageFailed as exc:
         raise HTTPException(502, str(exc)) from exc
+    actions = approvals.propose(
+        request.repo, request.issue_number, done.result, done.run_id
+    )
+    return TriageResponse(done.run_id, done.result, done.steps, actions)
+
+
+def refuse_other_websites(request: Request) -> None:
+    """Stop other web pages open in your browser from approving actions.
+
+    Browsers add an Origin header that names the page a request came from. The
+    host check stops a site that points its own name at this computer.
+    """
+    origin = request.headers.get("origin")
+    host = request.headers.get("host", "")
+    if request.url.hostname not in ("127.0.0.1", "localhost") or (
+        origin is not None and origin != f"http://{host}"
+    ):
+        raise HTTPException(403, "Only this computer's own pages can use this")
+
+
+@app.get("/actions", dependencies=[Depends(refuse_other_websites)])
+def get_actions(status: approvals.Status | None = None) -> list[Action]:
+    """List what the agent proposed. Use status=pending to see what needs you."""
+    return approvals.list_actions(status)
+
+
+@app.post("/actions/{action_id}/approve", dependencies=[Depends(refuse_other_websites)])
+def approve_action(action_id: int) -> Decision:
+    """Send one pending action to GitHub. This works only once per action."""
+    return _decide(approvals.approve, action_id)
+
+
+@app.post("/actions/{action_id}/reject", dependencies=[Depends(refuse_other_websites)])
+def reject_action(action_id: int) -> Decision:
+    """Close one pending action, so it never runs."""
+    return _decide(approvals.reject, action_id)
+
+
+def _decide(decide: Callable[[int], Decision], action_id: int) -> Decision:
+    try:
+        return decide(action_id)
+    except ActionNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except AlreadyDecided as exc:
+        raise HTTPException(409, str(exc)) from exc

@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     # Only the triage agent needs this, so the rest of the app works without it.
     github_token: SecretStr = SecretStr("")
 
+    # Only the approval queue uses these. See github_mcp/write.py for the checks.
+    github_write_token: SecretStr = SecretStr("")
+    write_allowed_repos: str = ""
+
     # How /ask finds code, and how many chunks it sends to the chat model.
     search_method: Literal["vector", "hybrid"] = "vector"
     top_k: int = Field(default=10, ge=1, le=50)
