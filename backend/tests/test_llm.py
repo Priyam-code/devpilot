@@ -238,6 +238,22 @@ def test_health_names_missing_settings(fake, monkeypatch):
     fake.groq.chat.completions.create.assert_not_called()
 
 
+def test_search_settings(monkeypatch):
+    monkeypatch.delenv("SEARCH_METHOD", raising=False)
+    monkeypatch.delenv("TOP_K", raising=False)
+    defaults = make_settings()
+    assert (defaults.search_method, defaults.top_k) == ("vector", 10)
+
+    monkeypatch.setenv("SEARCH_METHOD", "hybrid")
+    monkeypatch.setenv("TOP_K", "5")
+    changed = make_settings()
+    assert (changed.search_method, changed.top_k) == ("hybrid", 5)
+
+    for bad in ({"search_method": "typo"}, {"top_k": 0}):
+        with pytest.raises(ValidationError):
+            make_settings(**bad)
+
+
 def test_settings_error_does_not_show_keys(monkeypatch):
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)

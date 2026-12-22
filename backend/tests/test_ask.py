@@ -3,23 +3,18 @@
 llm.embed and llm.chat are mocked. The search runs for real, in the test database.
 """
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
-from pgvector import Vector
 
 from app import llm
 from app.main import app
 from app.retrieval import answer
-from app.retrieval.search import SearchResult, search
+from app.retrieval.search import SearchResult, vector_search
 
 QUESTION = "How does it load settings?"
-
-
-def vector(closeness):
-    """A vector that is closer to the mocked question's the higher closeness is."""
-    return [closeness, 1.0] + [0.0] * 766
 
 
 @pytest.fixture(autouse=True)
@@ -37,26 +32,6 @@ def chat(monkeypatch):
 
 
 @pytest.fixture
-def add_repo(conn):
-    def add(name="demo", status="ready", chunks=()):
-        [repo_id] = conn.execute(
-            "INSERT INTO repos (git_url, name, status) VALUES (%s, %s, %s) "
-            "RETURNING id",
-            [f"https://github.com/ada/{name}", name, status],
-        ).fetchone()
-        for path, symbol, start, end, code, closeness in chunks:
-            conn.execute(
-                "INSERT INTO code_chunks (repo_id, file_path, symbol_name, "
-                "symbol_type, start_line, end_line, code, content_hash, embedding) "
-                "VALUES (%s, %s, %s, 'function', %s, %s, %s, 'hash', %s)",
-                [repo_id, path, symbol, start, end, code, Vector(vector(closeness))],
-            )
-        return repo_id
-
-    return add
-
-
-@pytest.fixture
 def repo_id(add_repo):
     return add_repo(
         chunks=[
@@ -64,6 +39,14 @@ def repo_id(add_repo):
             ("app/a.py", "near", 1, 2, "def near():\n    return 'near'", 9.0),
         ]
     )
+
+
+@pytest.fixture(autouse=True)
+def settings(monkeypatch):
+    """The default search settings, whatever this computer's .env says."""
+    fake = SimpleNamespace(search_method="vector", top_k=10)
+    monkeypatch.setattr(answer, "get_settings", lambda: fake)
+    return fake
 
 
 def post_ask(repo_id, question=QUESTION):
@@ -76,11 +59,11 @@ def result(code, start=1, end=None, path="app/a.py"):
     return SearchResult(path, "name", start, end, code)
 
 
-# search
+# vector search
 
 
 def test_search_returns_closest_first(repo_id, embed):
-    assert search(repo_id, QUESTION) == [
+    assert vector_search(repo_id, QUESTION, k=8) == [
         SearchResult("app/a.py", "near", 1, 2, "def near():\n    return 'near'"),
         SearchResult("app/b.py", "far", 5, 6, "def far():\n    return 'far'"),
     ]
@@ -92,7 +75,7 @@ def test_search_returns_the_best_8_from_this_repo_only(add_repo):
     repo_id = add_repo("one", chunks=chunks)
     add_repo("two", chunks=[("other.py", "closest", 1, 1, "pass", 99.0)])
 
-    names = [found.symbol_name for found in search(repo_id, QUESTION)]
+    names = [found.symbol_name for found in vector_search(repo_id, QUESTION, k=8)]
 
     assert names == [f"f{n}" for n in range(10, 2, -1)]
 
@@ -125,6 +108,26 @@ def test_ask_returns_the_answer_and_sources(repo_id):
             },
         ],
     }
+
+
+def source_names(response):
+    return [source["symbol_name"] for source in response.json()["sources"]]
+
+
+def test_search_method_setting(repo_id, settings):
+    # "far" is last by meaning, but the only chunk that matches the word.
+    assert source_names(post_ask(repo_id, "far")) == ["near", "far"]
+
+    settings.search_method = "hybrid"
+    assert source_names(post_ask(repo_id, "far")) == ["far", "near"]
+
+
+@pytest.mark.parametrize("method", ["vector", "hybrid"])
+def test_top_k_setting(repo_id, settings, method):
+    settings.search_method = method
+    settings.top_k = 1
+
+    assert len(source_names(post_ask(repo_id))) == 1
 
 
 def test_prompt_contains_the_rules_chunks_and_question(repo_id, chat):

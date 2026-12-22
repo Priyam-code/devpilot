@@ -69,10 +69,13 @@ def test_first_run_embeds_and_saves_everything(conn, embed, repo_files):
         ("app.py", "one", 3, 4),
         ("pkg/tools.py", "two", 1, 2),
     ]
-    # Each row has the vector made from its own code.
+    # Each row has the vector made from its own header and code.
     rows = conn.execute("SELECT code, embedding::text FROM code_chunks").fetchall()
+    [texts] = embed.call_args.args
     for code, vector in rows:
-        assert vector.startswith(f"[{len(code)},")
+        [text] = [text for text in texts if text.endswith(f"\n\n{code}")]
+        assert text.startswith("File: ")
+        assert vector.startswith(f"[{len(text)},")
         assert vector.count(",") == 767
 
 
@@ -99,7 +102,9 @@ def test_rerun_updates_moved_changed_and_deleted_code(conn, embed, repo_files):
 
     assert counts(ingest.ingest_repo(URL)) == (2, 3, 1, 2)
 
-    embed.assert_called_once_with(["def three():\n    return 3"])
+    embed.assert_called_once()
+    [[text]] = embed.call_args.args
+    assert text.endswith("def three():\n    return 3")
     assert saved_chunks(conn) == [
         ("app.py", "<module>", 1, 1),
         ("app.py", "one", 5, 6),
@@ -108,12 +113,12 @@ def test_rerun_updates_moved_changed_and_deleted_code(conn, embed, repo_files):
 
 
 def test_identical_code_is_embedded_once_but_saved_twice(conn, embed, repo_files):
-    repo_files["copy.py"] = repo_files["pkg/tools.py"]
+    repo_files["pkg/tools.py"] *= 2
 
-    assert counts(ingest.ingest_repo(URL)) == (3, 4, 3, 1)
+    assert counts(ingest.ingest_repo(URL)) == (2, 4, 3, 1)
 
-    paths = [row[0] for row in saved_chunks(conn) if row[1] == "two"]
-    assert paths == ["copy.py", "pkg/tools.py"]
+    lines = [row[2:] for row in saved_chunks(conn) if row[1] == "two"]
+    assert lines == [(1, 2), (3, 4)]
 
 
 def test_failure_keeps_finished_batches(conn, embed, repo_files):

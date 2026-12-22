@@ -4,8 +4,9 @@ import re
 from dataclasses import asdict, dataclass, replace
 
 from app import llm
+from app.config import get_settings
 from app.db import connect
-from app.retrieval.search import SearchResult, search
+from app.retrieval.search import SearchResult, hybrid_search, vector_search
 
 NOT_FOUND = "I couldn't find this in the code"
 
@@ -54,7 +55,9 @@ class Answer:
 def ask(repo_id: int, question: str) -> Answer:
     """Answer a question about an ingested repo."""
     _check_repo_is_ready(repo_id)
-    chunks = fit_chunks(search(repo_id, question))
+    settings = get_settings()
+    search = hybrid_search if settings.search_method == "hybrid" else vector_search
+    chunks = fit_chunks(search(repo_id, question, settings.top_k))
     if not chunks:
         return Answer(NOT_FOUND, [])
 

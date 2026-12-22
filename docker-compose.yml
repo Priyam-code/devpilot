@@ -26,6 +26,9 @@ services:
     # Same server as the Dockerfile, plus --reload to pick up code changes.
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     env_file: .env
+    environment:
+      # Lets scripts outside /app, like the evals, import the app package.
+      PYTHONPATH: /app
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -33,6 +36,8 @@ services:
       - ./backend:/app
       # Cloned repos. Outside /app, so new .py files don't trigger a reload.
       - ./data:/data
+      # The retrieval evals, and the results they save.
+      - ./evals:/evals
     depends_on:
       db:
         condition: service_healthy

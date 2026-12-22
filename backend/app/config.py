@@ -1,12 +1,13 @@
 """Application settings, read from environment variables.
 
-Docker Compose loads .env into the container's environment. A missing variable
-raises an error that names it, so nothing falls back to a hardcoded value.
+Docker Compose loads .env into the container's environment. A missing key, URL or
+model name raises an error that names it, so none of them is ever hardcoded.
 """
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +26,10 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr
     gemini_base_url: str
     embed_model: str
+
+    # How /ask finds code, and how many chunks it sends to the chat model.
+    search_method: Literal["vector", "hybrid"] = "vector"
+    top_k: int = Field(default=10, ge=1, le=50)
 
 
 @lru_cache

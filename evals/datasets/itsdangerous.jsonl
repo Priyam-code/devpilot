@@ -1,0 +1,40 @@
+{"split": "tune", "kind": "name", "question": "What does URLSafeSerializer do?", "expected_file": "src/itsdangerous/url_safe.py", "expected_symbols": ["URLSafeSerializer"]}
+{"split": "tune", "kind": "name", "question": "What is TimestampSigner used for?", "expected_file": "src/itsdangerous/timed.py", "expected_symbols": ["TimestampSigner"]}
+{"split": "tune", "kind": "name", "question": "What does Signer.derive_key do?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["Signer.derive_key"]}
+{"split": "tune", "kind": "name", "question": "What does HMACAlgorithm do?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["HMACAlgorithm"]}
+{"split": "tune", "kind": "name", "question": "What is NoneAlgorithm for?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["NoneAlgorithm"]}
+{"split": "tune", "kind": "name", "question": "What is the BadHeader exception for?", "expected_file": "src/itsdangerous/exc.py", "expected_symbols": ["BadHeader"]}
+{"split": "tune", "kind": "name", "question": "What does want_bytes do?", "expected_file": "src/itsdangerous/encoding.py", "expected_symbols": ["want_bytes"]}
+{"split": "tune", "kind": "name", "question": "What does Serializer.iter_unsigners do?", "expected_file": "src/itsdangerous/serializer.py", "expected_symbols": ["Serializer.iter_unsigners"]}
+{"split": "tune", "kind": "name", "question": "What does is_text_serializer check?", "expected_file": "src/itsdangerous/serializer.py", "expected_symbols": ["is_text_serializer"]}
+{"split": "tune", "kind": "name", "question": "What does _CompactJSON do?", "expected_file": "src/itsdangerous/_json.py", "expected_symbols": ["_CompactJSON"]}
+{"split": "tune", "kind": "name", "question": "What does int_to_bytes do?", "expected_file": "src/itsdangerous/encoding.py", "expected_symbols": ["int_to_bytes"]}
+{"split": "tune", "kind": "behaviour", "question": "How does a signature expire?", "expected_file": "src/itsdangerous/timed.py", "expected_symbols": ["TimestampSigner.unsign"]}
+{"split": "tune", "kind": "behaviour", "question": "How is the time of signing attached to a value?", "expected_file": "src/itsdangerous/timed.py", "expected_symbols": ["TimestampSigner.sign"]}
+{"split": "tune", "kind": "behaviour", "question": "How are two signatures compared safely?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["SigningAlgorithm.verify_signature"]}
+{"split": "tune", "kind": "behaviour", "question": "What happens if the separator could also appear in a signature?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["Signer.__init__"]}
+{"split": "tune", "kind": "behaviour", "question": "When is the data compressed to make it shorter?", "expected_file": "src/itsdangerous/url_safe.py", "expected_symbols": ["URLSafeSerializerMixin.dump_payload"]}
+{"split": "tune", "kind": "behaviour", "question": "How is compressed data recognised and unpacked when loading?", "expected_file": "src/itsdangerous/url_safe.py", "expected_symbols": ["URLSafeSerializerMixin.load_payload"]}
+{"split": "tune", "kind": "behaviour", "question": "How can I load data for debugging without checking the signature?", "expected_file": "src/itsdangerous/serializer.py", "expected_symbols": ["Serializer.loads_unsafe"]}
+{"split": "tune", "kind": "behaviour", "question": "How is missing base64 padding put back before decoding?", "expected_file": "src/itsdangerous/encoding.py", "expected_symbols": ["base64_decode"]}
+{"split": "tune", "kind": "behaviour", "question": "Why is SHA-1 only looked up when it's needed?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["_lazy_sha1"]}
+{"split": "tune", "kind": "behaviour", "question": "Which error can I catch to handle every problem this library raises?", "expected_file": "src/itsdangerous/exc.py", "expected_symbols": ["BadData"]}
+{"split": "tune", "kind": "behaviour", "question": "How do I save signed data straight to a file?", "expected_file": "src/itsdangerous/serializer.py", "expected_symbols": ["Serializer.dump"]}
+{"split": "tune", "kind": "unanswerable", "question": "How do I encrypt the data so nobody can read it?", "expected_file": null, "expected_symbols": []}
+{"split": "tune", "kind": "unanswerable", "question": "How do I store signed tokens in Redis?", "expected_file": null, "expected_symbols": []}
+{"split": "tune", "kind": "unanswerable", "question": "Which command-line options does it support?", "expected_file": null, "expected_symbols": []}
+{"split": "test", "kind": "behaviour", "question": "How is the signature split off from the value before it is checked?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["Signer.unsign"]}
+{"split": "test", "kind": "behaviour", "question": "How are the salt and the secret key combined?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["Signer.derive_key"]}
+{"split": "test", "kind": "behaviour", "question": "Which secret key is tried first when checking a signature?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["Signer.verify_signature"]}
+{"split": "test", "kind": "behaviour", "question": "How can it accept either one key or a list of keys?", "expected_file": "src/itsdangerous/signer.py", "expected_symbols": ["_make_keys_list"]}
+{"split": "test", "kind": "behaviour", "question": "What gets tried if the main signer can't verify the data?", "expected_file": "src/itsdangerous/serializer.py", "expected_symbols": ["Serializer.iter_unsigners"]}
+{"split": "test", "kind": "behaviour", "question": "How can I read unverified data from a file?", "expected_file": "src/itsdangerous/serializer.py", "expected_symbols": ["Serializer.load_unsafe"]}
+{"split": "test", "kind": "behaviour", "question": "How is a timestamp turned into a date with a timezone?", "expected_file": "src/itsdangerous/timed.py", "expected_symbols": ["TimestampSigner.timestamp_to_datetime"]}
+{"split": "test", "kind": "behaviour", "question": "Where does the current time come from when signing?", "expected_file": "src/itsdangerous/timed.py", "expected_symbols": ["TimestampSigner.get_timestamp"]}
+{"split": "test", "kind": "behaviour", "question": "Why is an expired value rejected right away instead of trying other signers?", "expected_file": "src/itsdangerous/timed.py", "expected_symbols": ["TimedSerializer.loads"]}
+{"split": "test", "kind": "behaviour", "question": "How is extra whitespace left out of the JSON?", "expected_file": "src/itsdangerous/_json.py", "expected_symbols": ["_CompactJSON.dumps", "_CompactJSON"]}
+{"split": "test", "kind": "behaviour", "question": "How are raw bytes encoded so they can go in a URL?", "expected_file": "src/itsdangerous/encoding.py", "expected_symbols": ["base64_encode"]}
+{"split": "test", "kind": "behaviour", "question": "How are bytes turned back into a number?", "expected_file": "src/itsdangerous/encoding.py", "expected_symbols": ["bytes_to_int"]}
+{"split": "test", "kind": "behaviour", "question": "Where can I find the date an expired signature was created?", "expected_file": "src/itsdangerous/exc.py", "expected_symbols": ["BadTimeSignature.__init__", "BadTimeSignature"]}
+{"split": "test", "kind": "behaviour", "question": "Which error keeps the data that failed the signature check?", "expected_file": "src/itsdangerous/exc.py", "expected_symbols": ["BadSignature.__init__", "BadSignature"]}
+{"split": "test", "kind": "name", "question": "How do I get a URL-safe token that also expires?", "expected_file": "src/itsdangerous/url_safe.py", "expected_symbols": ["URLSafeTimedSerializer"]}

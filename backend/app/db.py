@@ -14,7 +14,7 @@ CONNECT_TIMEOUT_SECONDS = 3
 
 # "IF NOT EXISTS" makes this safe to run on every startup. It won't change a
 # table that already exists, so later column changes need a migration.
-SCHEMA = f"""
+SCHEMA = rf"""
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS repos (
@@ -40,6 +40,44 @@ CREATE TABLE IF NOT EXISTS code_chunks (
 
 CREATE INDEX IF NOT EXISTS code_chunks_repo_hash_idx
     ON code_chunks (repo_id, content_hash);
+
+-- Splits names into words, so keyword search can match part of a name:
+-- "URLSafeSerializer sign_value" -> "URLSafeSerializer sign value URL Safe
+-- Serializer sign value". The first half keeps names like URLSafeSerializer whole.
+CREATE OR REPLACE FUNCTION split_identifiers(input text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT words || ' ' || regexp_replace(
+        regexp_replace(words, '([a-z0-9])([A-Z])', '\1 \2', 'g'),
+        '([A-Z]+)([A-Z][a-z])', '\1 \2', 'g'
+    )
+    FROM regexp_replace(input, '[^A-Za-z0-9]+', ' ', 'g') AS words
+$$;
+
+-- The words of each chunk, cut to their stems so "loading" matches "load".
+-- Postgres fills this column in by itself, for old rows too. left() keeps huge
+-- chunks under the 1 MB limit of a tsvector.
+ALTER TABLE code_chunks ADD COLUMN IF NOT EXISTS keyword_stems tsvector
+    GENERATED ALWAYS AS (
+        to_tsvector('english', split_identifiers(
+            file_path || ' ' || symbol_name || ' ' || left(code, 200000)
+        ))
+    ) STORED;
+
+CREATE INDEX IF NOT EXISTS code_chunks_keyword_stems_idx
+    ON code_chunks USING gin (keyword_stems);
+
+-- The earlier version of that column, which only matched exact word forms.
+ALTER TABLE code_chunks DROP COLUMN IF EXISTS keywords;
+
+-- Questions already embedded, so asking one again doesn't use the API.
+CREATE TABLE IF NOT EXISTS query_embeddings (
+    model text NOT NULL,
+    question_hash text NOT NULL,
+    question text NOT NULL,
+    embedding vector({EMBED_DIMENSIONS}) NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (model, question_hash)
+);
 """
 
 

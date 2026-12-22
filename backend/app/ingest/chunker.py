@@ -1,9 +1,10 @@
 """Split Python files into chunks: one per function, class, method and module.
 
-The code is only parsed, never run.
+Tiny methods stay inside their class's chunk. The code is only parsed, never run.
 """
 
 import ast
+import copy
 import hashlib
 import logging
 import tokenize
@@ -18,6 +19,10 @@ SymbolNode = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 
 MODULE_SYMBOL = "<module>"
 
+# Shorter methods say too little to be found by meaning, so they win searches
+# they shouldn't. They are kept in their class's chunk instead.
+MIN_METHOD_LINES = 5
+
 
 @dataclass(frozen=True)
 class Chunk:
@@ -28,10 +33,16 @@ class Chunk:
     start_line: int
     end_line: int
     code: str
+    # Describes the code in words. It's embedded with the code but not saved.
+    header: str
+
+    @property
+    def embed_text(self) -> str:
+        return f"{self.header}\n\n{self.code}"
 
     @property
     def content_hash(self) -> str:
-        return hashlib.sha256(self.code.encode()).hexdigest()
+        return hashlib.sha256(self.embed_text.encode()).hexdigest()
 
 
 def chunk_file(path: Path, file_path: str) -> list[Chunk] | None:
@@ -58,15 +69,15 @@ def chunk_source(source: str, file_path: str) -> list[Chunk]:
 
     def add(name: str, node: SymbolNode, code: str) -> None:
         kind = "class" if isinstance(node, ast.ClassDef) else "function"
-        chunks.append(
-            Chunk(file_path, name, kind, _first_line(node), node.end_lineno, code)
-        )
+        header = _header(file_path, kind, name, node)
+        start, end = _first_line(node), node.end_lineno
+        chunks.append(Chunk(file_path, name, kind, start, end, code, header))
 
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
             add(node.name, node, _class_outline(node, lines))
             for item in node.body:
-                if isinstance(item, FunctionNode):
+                if isinstance(item, FunctionNode) and not _stays_in_class(item):
                     add(f"{node.name}.{item.name}", item, _node_code(item, lines))
         elif isinstance(node, FunctionNode):
             add(node.name, node, _node_code(node, lines))
@@ -76,11 +87,44 @@ def chunk_source(source: str, file_path: str) -> list[Chunk]:
     if module_lines:
         numbers = sorted(module_lines)
         code = "\n".join(lines[number - 1] for number in numbers)
+        header = _header(file_path, "module", Path(file_path).stem, tree)
+        start, end = numbers[0], numbers[-1]
         chunks.insert(
-            0,
-            Chunk(file_path, MODULE_SYMBOL, "module", numbers[0], numbers[-1], code),
+            0, Chunk(file_path, MODULE_SYMBOL, "module", start, end, code, header)
         )
     return chunks
+
+
+def _header(
+    file_path: str, kind: str, name: str, node: SymbolNode | ast.Module
+) -> str:
+    """Describe a chunk in words, so a question can match more than its code."""
+    header = [f"File: {file_path}", f"{kind.capitalize()}: {name}"]
+    if "." in name:
+        header.append(f"Class: {name.split('.')[0]}")
+    if not isinstance(node, ast.Module):
+        header.append(f"Signature: {_signature(node)}")
+    if docstring := ast.get_docstring(node):
+        # Only the first paragraph. The code already has the full docstring.
+        first_paragraph = docstring.split("\n\n")[0]
+        header.append(f"About: {' '.join(first_paragraph.split())}")
+    return "\n".join(header)
+
+
+def _signature(node: SymbolNode) -> str:
+    """The "def" or "class" line, joined into one line if it was split."""
+    bare = copy.copy(node)
+    bare.decorator_list = []
+    bare.body = [ast.Pass()]
+    return ast.unparse(bare).strip().removesuffix("pass").rstrip().removesuffix(":")
+
+
+def _stays_in_class(method: FunctionNode) -> bool:
+    """True for tiny methods, and for @overload stubs, which contain no code."""
+    if method.end_lineno - _first_line(method) + 1 < MIN_METHOD_LINES:
+        return True
+    names = [ast.unparse(decorator) for decorator in method.decorator_list]
+    return any(name.split(".")[-1] == "overload" for name in names)
 
 
 def _first_line(node: ast.AST) -> int:
@@ -94,11 +138,11 @@ def _node_code(node: SymbolNode, lines: list[str]) -> str:
 
 
 def _class_outline(node: ast.ClassDef, lines: list[str]) -> str:
-    """The class's code with each method body replaced by "..."."""
+    """The class's code, with "..." for the body of methods that have a chunk."""
     outline: list[str] = []
     next_line = _first_line(node)
     for item in node.body:
-        if not isinstance(item, FunctionNode):
+        if not isinstance(item, FunctionNode) or _stays_in_class(item):
             continue
         first = item.body[0]
         body_start = _first_line(first)

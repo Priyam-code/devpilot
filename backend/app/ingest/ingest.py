@@ -76,13 +76,13 @@ def _ingest(conn: psycopg.Connection, repo_id: int, git_url: str) -> IngestResul
             chunks += file_chunks
 
     embeddings = _load_embeddings(conn, repo_id)
-    # Keyed by hash, so code that appears twice is embedded once.
+    # Keyed by hash, so the same code twice in one file is embedded once.
     new = {c.content_hash: c for c in chunks if c.content_hash not in embeddings}
     new_chunks = list(new.values())
 
     for start in range(0, len(new_chunks), llm.EMBED_BATCH_SIZE):
         batch = new_chunks[start : start + llm.EMBED_BATCH_SIZE]
-        vectors = llm.embed([chunk.code[:MAX_EMBED_CHARS] for chunk in batch])
+        vectors = llm.embed([chunk.embed_text[:MAX_EMBED_CHARS] for chunk in batch])
         for chunk, vector in zip(batch, vectors, strict=True):
             embeddings[chunk.content_hash] = Vector(vector)
         # Save now, so a later failure doesn't lose this batch's embeddings.

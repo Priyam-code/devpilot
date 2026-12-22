@@ -1,0 +1,556 @@
+{
+  "created_at": "2026-12-22T07:50:27+00:00",
+  "method": "vector",
+  "dataset": "itsdangerous",
+  "chunks": 70,
+  "scores": {
+    "file": {
+      "all": {
+        "questions": 22,
+        "hit@1": 0.909,
+        "hit@5": 1.0,
+        "hit@10": 1.0,
+        "mrr": 0.955
+      },
+      "name": {
+        "questions": 11,
+        "hit@1": 1.0,
+        "hit@5": 1.0,
+        "hit@10": 1.0,
+        "mrr": 1.0
+      },
+      "behaviour": {
+        "questions": 11,
+        "hit@1": 0.818,
+        "hit@5": 1.0,
+        "hit@10": 1.0,
+        "mrr": 0.909
+      }
+    },
+    "symbol": {
+      "all": {
+        "questions": 22,
+        "hit@1": 0.727,
+        "hit@5": 0.955,
+        "hit@10": 1.0,
+        "mrr": 0.82
+      },
+      "name": {
+        "questions": 11,
+        "hit@1": 0.909,
+        "hit@5": 1.0,
+        "hit@10": 1.0,
+        "mrr": 0.955
+      },
+      "behaviour": {
+        "questions": 11,
+        "hit@1": 0.545,
+        "hit@5": 0.909,
+        "hit@10": 1.0,
+        "mrr": 0.686
+      }
+    }
+  },
+  "results": [
+    {
+      "kind": "name",
+      "question": "What does URLSafeSerializer do?",
+      "expected_file": "src/itsdangerous/url_safe.py",
+      "expected_symbol": "URLSafeSerializer",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/url_safe.py:72-76 URLSafeSerializer",
+        "src/itsdangerous/url_safe.py:1-12 <module>",
+        "src/itsdangerous/url_safe.py:15-69 URLSafeSerializerMixin",
+        "src/itsdangerous/url_safe.py:79-83 URLSafeTimedSerializer",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/serializer.py:1-21 <module>",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/serializer.py:33-37 is_text_serializer",
+        "src/itsdangerous/serializer.py:40-404 Serializer",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What is TimestampSigner used for?",
+      "expected_file": "src/itsdangerous/timed.py",
+      "expected_symbol": "TimestampSigner",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer",
+        "src/itsdangerous/timed.py:29-33 TimestampSigner.get_timestamp",
+        "src/itsdangerous/timed.py:1-19 <module>",
+        "src/itsdangerous/timed.py:45-51 TimestampSigner.sign",
+        "src/itsdangerous/timed.py:35-43 TimestampSigner.timestamp_to_datetime",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/exc.py:36-57 BadTimeSignature",
+        "src/itsdangerous/signer.py:76-266 Signer"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What does Signer.derive_key do?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "expected_symbol": "Signer.derive_key",
+      "file_rank": 1,
+      "symbol_rank": 2,
+      "found": [
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/signer.py:182-213 Signer.derive_key",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/signer.py:215-220 Signer.get_signature",
+        "src/itsdangerous/serializer.py:278-285 Serializer.make_signer",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/serializer.py:287-307 Serializer.iter_unsigners",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/signer.py:48-64 HMACAlgorithm",
+        "src/itsdangerous/signer.py:175-180 Signer.secret_key"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What does HMACAlgorithm do?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "expected_symbol": "HMACAlgorithm",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/signer.py:48-64 HMACAlgorithm",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/signer.py:56-60 HMACAlgorithm.__init__",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/signer.py:24-28 SigningAlgorithm.verify_signature",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/signer.py:215-220 Signer.get_signature",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/signer.py:40-45 _lazy_sha1"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What is NoneAlgorithm for?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "expected_symbol": "NoneAlgorithm",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/signer.py:48-64 HMACAlgorithm",
+        "src/itsdangerous/signer.py:40-45 _lazy_sha1",
+        "src/itsdangerous/exc.py:22-33 BadSignature",
+        "src/itsdangerous/signer.py:56-60 HMACAlgorithm.__init__",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/signer.py:129-173 Signer.__init__"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What is the BadHeader exception for?",
+      "expected_file": "src/itsdangerous/exc.py",
+      "expected_symbol": "BadHeader",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/exc.py:66-89 BadHeader",
+        "src/itsdangerous/exc.py:7-19 BadData",
+        "src/itsdangerous/exc.py:74-89 BadHeader.__init__",
+        "src/itsdangerous/exc.py:92-106 BadPayload",
+        "src/itsdangerous/exc.py:60-63 SignatureExpired",
+        "src/itsdangerous/exc.py:22-33 BadSignature",
+        "src/itsdangerous/exc.py:36-57 BadTimeSignature",
+        "src/itsdangerous/exc.py:1-4 <module>",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/exc.py:101-106 BadPayload.__init__"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What does want_bytes do?",
+      "expected_file": "src/itsdangerous/encoding.py",
+      "expected_symbol": "want_bytes",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/encoding.py:11-17 want_bytes",
+        "src/itsdangerous/serializer.py:271-276 Serializer.dump_payload",
+        "src/itsdangerous/encoding.py:53-54 bytes_to_int",
+        "src/itsdangerous/signer.py:40-45 _lazy_sha1",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/encoding.py:49-50 int_to_bytes",
+        "src/itsdangerous/serializer.py:243-269 Serializer.load_payload",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What does Serializer.iter_unsigners do?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "expected_symbol": "Serializer.iter_unsigners",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/serializer.py:287-307 Serializer.iter_unsigners",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/serializer.py:40-404 Serializer",
+        "src/itsdangerous/serializer.py:1-21 <module>",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/serializer.py:328-343 Serializer.loads",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/__init__.py:1-17 <module>"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What does is_text_serializer check?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "expected_symbol": "is_text_serializer",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/serializer.py:33-37 is_text_serializer",
+        "src/itsdangerous/serializer.py:243-269 Serializer.load_payload",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/serializer.py:1-21 <module>",
+        "src/itsdangerous/serializer.py:271-276 Serializer.dump_payload",
+        "src/itsdangerous/serializer.py:309-320 Serializer.dumps",
+        "src/itsdangerous/url_safe.py:72-76 URLSafeSerializer",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/url_safe.py:15-69 URLSafeSerializerMixin",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What does _CompactJSON do?",
+      "expected_file": "src/itsdangerous/_json.py",
+      "expected_symbol": "_CompactJSON",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/_json.py:7-18 _CompactJSON",
+        "src/itsdangerous/_json.py:14-18 _CompactJSON.dumps",
+        "src/itsdangerous/_json.py:1-4 <module>",
+        "src/itsdangerous/url_safe.py:1-12 <module>",
+        "src/itsdangerous/url_safe.py:15-69 URLSafeSerializerMixin",
+        "src/itsdangerous/url_safe.py:55-69 URLSafeSerializerMixin.dump_payload",
+        "src/itsdangerous/serializer.py:1-21 <module>",
+        "src/itsdangerous/encoding.py:49-50 int_to_bytes",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/encoding.py:1-46 <module>"
+      ]
+    },
+    {
+      "kind": "name",
+      "question": "What does int_to_bytes do?",
+      "expected_file": "src/itsdangerous/encoding.py",
+      "expected_symbol": "int_to_bytes",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/encoding.py:49-50 int_to_bytes",
+        "src/itsdangerous/encoding.py:53-54 bytes_to_int",
+        "src/itsdangerous/encoding.py:1-46 <module>",
+        "src/itsdangerous/encoding.py:11-17 want_bytes",
+        "src/itsdangerous/signer.py:67-73 _make_keys_list",
+        "src/itsdangerous/serializer.py:271-276 Serializer.dump_payload",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/timed.py:35-43 TimestampSigner.timestamp_to_datetime",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "How does a signature expire?",
+      "expected_file": "src/itsdangerous/timed.py",
+      "expected_symbol": "TimestampSigner.unsign",
+      "file_rank": 2,
+      "symbol_rank": 8,
+      "found": [
+        "src/itsdangerous/exc.py:60-63 SignatureExpired",
+        "src/itsdangerous/timed.py:1-19 <module>",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/timed.py:45-51 TimestampSigner.sign",
+        "src/itsdangerous/timed.py:72-158 TimestampSigner.unsign",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer",
+        "src/itsdangerous/timed.py:185-220 TimedSerializer.loads"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "How is the time of signing attached to a value?",
+      "expected_file": "src/itsdangerous/timed.py",
+      "expected_symbol": "TimestampSigner.sign",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/timed.py:45-51 TimestampSigner.sign",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/timed.py:1-19 <module>",
+        "src/itsdangerous/timed.py:72-158 TimestampSigner.unsign",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/timed.py:29-33 TimestampSigner.get_timestamp",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/exc.py:36-57 BadTimeSignature",
+        "src/itsdangerous/exc.py:60-63 SignatureExpired",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "How are two signatures compared safely?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "expected_symbol": "SigningAlgorithm.verify_signature",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/signer.py:24-28 SigningAlgorithm.verify_signature",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/signer.py:227-242 Signer.verify_signature",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/signer.py:48-64 HMACAlgorithm",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/timed.py:72-158 TimestampSigner.unsign",
+        "src/itsdangerous/signer.py:258-266 Signer.validate"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "What happens if the separator could also appear in a signature?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "expected_symbol": "Signer.__init__",
+      "file_rank": 1,
+      "symbol_rank": 3,
+      "found": [
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/signer.py:244-256 Signer.unsign",
+        "src/itsdangerous/signer.py:129-173 Signer.__init__",
+        "src/itsdangerous/timed.py:45-51 TimestampSigner.sign",
+        "src/itsdangerous/timed.py:72-158 TimestampSigner.unsign",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/serializer.py:367-395 Serializer._loads_unsafe_impl",
+        "src/itsdangerous/serializer.py:40-404 Serializer",
+        "src/itsdangerous/serializer.py:287-307 Serializer.iter_unsigners"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "When is the data compressed to make it shorter?",
+      "expected_file": "src/itsdangerous/url_safe.py",
+      "expected_symbol": "URLSafeSerializerMixin.dump_payload",
+      "file_rank": 1,
+      "symbol_rank": 3,
+      "found": [
+        "src/itsdangerous/url_safe.py:15-69 URLSafeSerializerMixin",
+        "src/itsdangerous/url_safe.py:1-12 <module>",
+        "src/itsdangerous/url_safe.py:55-69 URLSafeSerializerMixin.dump_payload",
+        "src/itsdangerous/encoding.py:1-46 <module>",
+        "src/itsdangerous/serializer.py:1-21 <module>",
+        "src/itsdangerous/url_safe.py:23-53 URLSafeSerializerMixin.load_payload",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/encoding.py:49-50 int_to_bytes",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/__init__.py:1-17 <module>"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "How is compressed data recognised and unpacked when loading?",
+      "expected_file": "src/itsdangerous/url_safe.py",
+      "expected_symbol": "URLSafeSerializerMixin.load_payload",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/url_safe.py:23-53 URLSafeSerializerMixin.load_payload",
+        "src/itsdangerous/url_safe.py:15-69 URLSafeSerializerMixin",
+        "src/itsdangerous/url_safe.py:55-69 URLSafeSerializerMixin.dump_payload",
+        "src/itsdangerous/url_safe.py:1-12 <module>",
+        "src/itsdangerous/serializer.py:243-269 Serializer.load_payload",
+        "src/itsdangerous/serializer.py:367-395 Serializer._loads_unsafe_impl",
+        "src/itsdangerous/timed.py:185-220 TimedSerializer.loads",
+        "src/itsdangerous/encoding.py:1-46 <module>",
+        "src/itsdangerous/timed.py:222-228 TimedSerializer.loads_unsafe",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "How can I load data for debugging without checking the signature?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "expected_symbol": "Serializer.loads_unsafe",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/serializer.py:349-365 Serializer.loads_unsafe",
+        "src/itsdangerous/exc.py:22-33 BadSignature",
+        "src/itsdangerous/signer.py:258-266 Signer.validate",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/serializer.py:367-395 Serializer._loads_unsafe_impl",
+        "src/itsdangerous/timed.py:222-228 TimedSerializer.loads_unsafe",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/url_safe.py:23-53 URLSafeSerializerMixin.load_payload",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "How is missing base64 padding put back before decoding?",
+      "expected_file": "src/itsdangerous/encoding.py",
+      "expected_symbol": "base64_decode",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/encoding.py:28-38 base64_decode",
+        "src/itsdangerous/encoding.py:1-46 <module>",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/encoding.py:20-25 base64_encode",
+        "src/itsdangerous/url_safe.py:1-12 <module>",
+        "src/itsdangerous/url_safe.py:15-69 URLSafeSerializerMixin",
+        "src/itsdangerous/url_safe.py:55-69 URLSafeSerializerMixin.dump_payload",
+        "src/itsdangerous/url_safe.py:23-53 URLSafeSerializerMixin.load_payload",
+        "src/itsdangerous/url_safe.py:72-76 URLSafeSerializer",
+        "src/itsdangerous/signer.py:215-220 Signer.get_signature"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "Why is SHA-1 only looked up when it's needed?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "expected_symbol": "_lazy_sha1",
+      "file_rank": 1,
+      "symbol_rank": 1,
+      "found": [
+        "src/itsdangerous/signer.py:40-45 _lazy_sha1",
+        "src/itsdangerous/signer.py:48-64 HMACAlgorithm",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/timed.py:170-228 TimedSerializer",
+        "src/itsdangerous/serializer.py:40-404 Serializer",
+        "src/itsdangerous/signer.py:56-60 HMACAlgorithm.__init__",
+        "src/itsdangerous/signer.py:182-213 Signer.derive_key"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "Which error can I catch to handle every problem this library raises?",
+      "expected_file": "src/itsdangerous/exc.py",
+      "expected_symbol": "BadData",
+      "file_rank": 1,
+      "symbol_rank": 4,
+      "found": [
+        "src/itsdangerous/exc.py:1-4 <module>",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/exc.py:92-106 BadPayload",
+        "src/itsdangerous/exc.py:7-19 BadData",
+        "src/itsdangerous/exc.py:60-63 SignatureExpired",
+        "src/itsdangerous/serializer.py:367-395 Serializer._loads_unsafe_impl",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/serializer.py:1-21 <module>",
+        "src/itsdangerous/exc.py:66-89 BadHeader",
+        "src/itsdangerous/timed.py:185-220 TimedSerializer.loads"
+      ]
+    },
+    {
+      "kind": "behaviour",
+      "question": "How do I save signed data straight to a file?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "expected_symbol": "Serializer.dump",
+      "file_rank": 2,
+      "symbol_rank": 2,
+      "found": [
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/serializer.py:322-326 Serializer.dump",
+        "src/itsdangerous/timed.py:45-51 TimestampSigner.sign",
+        "src/itsdangerous/signer.py:15-28 SigningAlgorithm",
+        "src/itsdangerous/serializer.py:309-320 Serializer.dumps",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/signer.py:215-220 Signer.get_signature",
+        "src/itsdangerous/signer.py:31-37 NoneAlgorithm",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner",
+        "src/itsdangerous/serializer.py:397-404 Serializer.load_unsafe"
+      ]
+    },
+    {
+      "kind": "unanswerable",
+      "question": "How do I encrypt the data so nobody can read it?",
+      "expected_file": null,
+      "expected_symbol": null,
+      "file_rank": null,
+      "symbol_rank": null,
+      "found": [
+        "src/itsdangerous/exc.py:7-19 BadData",
+        "src/itsdangerous/encoding.py:1-46 <module>",
+        "src/itsdangerous/serializer.py:24-29 _PDataSerializer",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/url_safe.py:15-69 URLSafeSerializerMixin",
+        "src/itsdangerous/serializer.py:271-276 Serializer.dump_payload",
+        "src/itsdangerous/url_safe.py:55-69 URLSafeSerializerMixin.dump_payload",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/serializer.py:309-320 Serializer.dumps",
+        "src/itsdangerous/serializer.py:40-404 Serializer"
+      ]
+    },
+    {
+      "kind": "unanswerable",
+      "question": "How do I store signed tokens in Redis?",
+      "expected_file": null,
+      "expected_symbol": null,
+      "file_rank": null,
+      "symbol_rank": null,
+      "found": [
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/signer.py:1-12 <module>",
+        "src/itsdangerous/timed.py:1-19 <module>",
+        "src/itsdangerous/serializer.py:1-21 <module>",
+        "src/itsdangerous/encoding.py:1-46 <module>",
+        "src/itsdangerous/url_safe.py:1-12 <module>",
+        "src/itsdangerous/serializer.py:309-320 Serializer.dumps",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/timed.py:45-51 TimestampSigner.sign",
+        "src/itsdangerous/timed.py:22-167 TimestampSigner"
+      ]
+    },
+    {
+      "kind": "unanswerable",
+      "question": "Which command-line options does it support?",
+      "expected_file": null,
+      "expected_symbol": null,
+      "file_rank": null,
+      "symbol_rank": null,
+      "found": [
+        "docs/conf.py:1-55 <module>",
+        "src/itsdangerous/serializer.py:40-404 Serializer",
+        "src/itsdangerous/__init__.py:1-17 <module>",
+        "src/itsdangerous/serializer.py:190-234 Serializer.__init__",
+        "src/itsdangerous/signer.py:76-266 Signer",
+        "src/itsdangerous/serializer.py:287-307 Serializer.iter_unsigners",
+        "src/itsdangerous/signer.py:182-213 Signer.derive_key",
+        "src/itsdangerous/serializer.py:243-269 Serializer.load_payload",
+        "src/itsdangerous/signer.py:129-173 Signer.__init__",
+        "src/itsdangerous/_json.py:1-4 <module>"
+      ]
+    }
+  ]
+}
