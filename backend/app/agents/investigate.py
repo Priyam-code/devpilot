@@ -151,6 +151,9 @@ tools. Write the report, based only on the user's message.
 
 - root_cause: 2-4 plain sentences on what is wrong in the code and why that causes
   the reported problem.
+- cause_file and cause_function: the one place where that mistake is, such as src/a.py
+  and Reader.load. If a line was removed by mistake, name the function it is missing
+  from. Leave cause_function empty if the mistake is not inside a function.
 - evidence: the lines that prove it, most important first. Only use files and line
   numbers from the code in the user's message.
 - failing_test: the test that shows the bug best, copied from the list of tests that
@@ -236,6 +239,8 @@ class ModelReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     root_cause: str
+    cause_file: str
+    cause_function: str
     evidence: list[Evidence]
     failing_test: str
     fix: list[Edit]
@@ -278,6 +283,9 @@ class Report:
     """A report after our checks. The evidence and the failing test were really seen."""
 
     root_cause: str
+    # Where the mistake is, such as src/a.py::Reader.load. A helper read this place.
+    # The fix can be somewhere else: see fix_changes.
+    cause: str | None
     evidence: list[CheckedEvidence]
     failing_test: str | None
     # A diff that fits the code. The branch itself was not changed.
@@ -733,6 +741,13 @@ def check_report(written: ModelReport, workspace: Workspace) -> Report:
     if not written.evidence:
         removed.append("There was no evidence")
 
+    cause = None
+    if written.cause_file.strip():
+        try:
+            cause = find_cause(written.cause_file, written.cause_function, workspace)
+        except ToolProblem as exc:
+            removed.append(f"Cause: {exc}")
+
     test = written.failing_test.strip() or None
     if test and not _has_failed(test, workspace.tests_failed):
         removed.append(f"Test {test}: it did not fail in the sandbox")
@@ -764,6 +779,7 @@ def check_report(written: ModelReport, workspace: Workspace) -> Report:
         confidence = "high" if all(confirmed) else "medium" if sum(confirmed) == 2 else "low"
     return Report(
         root_cause=_mark_unseen(written.root_cause.strip(), workspace),
+        cause=cause,
         evidence=evidence,
         failing_test=test,
         fix=fix,
@@ -773,6 +789,33 @@ def check_report(written: ModelReport, workspace: Workspace) -> Report:
         confidence=confidence,
         removed=removed,
     )
+
+
+def find_cause(file: str, function: str, workspace: Workspace) -> str:
+    """Return the full name of the place with the mistake, if a helper read it."""
+    file = workspace.find_file(file)
+    seen = workspace.lines_seen.get(file)
+    if not seen:
+        raise ToolProblem(f"no helper read {file}")
+    function = function.strip().removesuffix("()")
+    if not function:
+        return file
+    owners = _owners(workspace.read_lines(file))
+    names = set(owners.values())
+    # Models also write load for Reader.load, or app.a.Reader.load.
+    fits = [name for name in names if name == function] or [
+        name
+        for name in names
+        if name.endswith(f".{function}") or function.endswith(f".{name}")
+    ]
+    if len(fits) > 1 and all(function.endswith(f".{name}") for name in fits):
+        fits = [max(fits, key=len)]
+    if len(fits) != 1:
+        found = f"more than one {function}" if fits else f"no {function}"
+        raise ToolProblem(f"there is {found} in {file}")
+    if not any(owners.get(line) == fits[0] for line in seen):
+        raise ToolProblem(f"no helper read {fits[0]} in {file}")
+    return f"{file}::{fits[0]}"
 
 
 def apply_edits(edits: list[Edit], workspace: Workspace) -> dict[str, str]:
@@ -952,7 +995,8 @@ def as_markdown(report: Report, repo: str, branch: str, bug_report: str) -> str:
         f"**Confidence: {report.confidence}.** This says how much of the report was "
         "confirmed: lines that were seen, a test that failed, and a fix that makes it "
         "pass and breaks nothing else. The cause can still be wrong.",
-        f"## Root cause\n\n{report.root_cause}",
+        f"## Root cause\n\n{report.root_cause}\n\n"
+        f"Where: {f'`{report.cause}`' if report.cause else 'not known'}",
         f"## Evidence\n\n{evidence or 'None'}",
         f"## Failing test\n\n{f'`{report.failing_test}`' if report.failing_test else 'None'}",
         f"## Suggested fix\n\n{fix}",

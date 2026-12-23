@@ -9,20 +9,29 @@ the bugs that are left.
 The agent gets the repo, the branch and the bug report. It never gets the rest of
 the dataset line.
 
-Two scores are kept apart on purpose, because a fix can pass all tests in a place
-that only hides the bug:
-  fix passes tests   the share of bugs where all tests pass with the suggested fix
-  right function     the share where the fix changes the function with the real bug
-Also shown:
-  right commit       the share where it named the commit that added the bug
-  functions changed  the average per fix. Changing everything would always hit.
-  calls used         the average number of model calls, out of 25
-Failed runs, and reports without a fix, count as wrong.
+Scores, each counted on its own:
+  cause: right file       the root cause is in the file with the real bug
+  cause: right function   ... and in the right function. The report names one place.
+  fix passes tests        all tests pass with the suggested fix
+  fix: right function     the fix changes the function with the real bug. A fix can
+                          pass all tests in a place that only hides the bug.
+  failing test            it named the test from the dataset, with any parameters
+  a test that fails       it named any test that fails. The code had no failing tests
+                          before the bug, so each of them shows the bug.
+  right commit            it named the commit that added the bug
+Failed runs count as wrong, and so does anything missing from a report.
+
+"High" confidence is right if the fix passes all tests. Our code already demands
+almost that before it says "high", so this mostly checks our code. Whether "high"
+also means the right function says more about the agent.
+
+The time includes waiting for Groq's limit per minute.
 """
 
 import argparse
 import json
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -90,126 +99,206 @@ def run_bug(bug: PlantedBug) -> dict:
         "branch": bug.branch,
         "expected_function": f"{bug.file}::{bug.function}",
         "expected_commit": bug.bug_commit[:7],
+        "expected_test": bug.failing_test,
+        "cause": None,
+        "cause_in_right_file": False,
+        "cause_in_right_function": False,
         "has_fix": False,
         "fix_passes_tests": False,
         "failed_with_fix": None,
         "fix_in_right_function": False,
         "functions_changed": [],
+        "failing_test": None,
+        "found_failing_test": False,
+        "found_any_failing_test": False,
         "suspect_commit": None,
         "right_commit": False,
         "confidence": None,
+        # Only set if the confidence is high.
+        "high_was_right": None,
         "root_cause": None,
         "model_calls": None,
+        "seconds": None,
         "error": None,
     }
+    started = time.monotonic()
     try:
         done = investigate(bug.repo, bug.branch, bug.report, bug.branch_commits)
     except InvestigationFailed as exc:
         if isinstance(exc.__cause__, (RateLimitError, APIConnectionError)):
             raise
-        return result | {"investigation_id": exc.investigation_id, "error": str(exc)}
+        return result | {
+            "investigation_id": exc.investigation_id,
+            "seconds": round(time.monotonic() - started, 1),
+            "error": str(exc),
+        }
+    seconds = round(time.monotonic() - started, 1)
     report = done.report
     tested = report.fix_test
     if report.fix and tested is None:
         raise EvalError(f"The sandbox could not test the fix for {bug.branch}")
+    place = f"{bug.file}::{bug.function}"
+    passes = bool(tested and tested.all_passed)
     return result | {
         # The full report and its steps are in the investigations tables.
         "investigation_id": done.investigation_id,
+        "cause": report.cause,
+        "cause_in_right_file": (report.cause or "").split("::")[0] == bug.file,
+        "cause_in_right_function": report.cause == place,
         "has_fix": bool(report.fix),
         # All tests, not only the one that the agent named.
-        "fix_passes_tests": bool(tested and tested.all_passed),
+        "fix_passes_tests": passes,
         "failed_with_fix": tested.failed_after if tested else None,
-        "fix_in_right_function": f"{bug.file}::{bug.function}" in report.fix_changes,
+        "fix_in_right_function": place in report.fix_changes,
         "functions_changed": report.fix_changes,
+        "failing_test": report.failing_test,
+        "found_failing_test": _same_test(report.failing_test, bug.failing_test),
+        # The report only has a test if it really failed in the sandbox.
+        "found_any_failing_test": bool(report.failing_test),
         "suspect_commit": report.suspect_commit,
         "right_commit": bool(
             report.suspect_commit and bug.bug_commit.startswith(report.suspect_commit)
         ),
         "confidence": report.confidence,
+        "high_was_right": passes if report.confidence == "high" else None,
         "root_cause": report.root_cause,
         "model_calls": done.model_calls,
+        "seconds": seconds,
     }
 
 
+def _same_test(found: str | None, expected: str) -> bool:
+    # test_a[1] and test_a[2] are runs of the same test.
+    return bool(found) and found.split("[")[0] == expected.split("[")[0]
+
+
+# The yes/no scores: key, name in the summary, name in the table.
+SCORES = (
+    ("cause_in_right_file", "cause: right file", "cause file"),
+    ("cause_in_right_function", "cause: right function", "cause func"),
+    ("fix_passes_tests", "fix passes tests", "fix passes"),
+    ("fix_in_right_function", "fix: right function", "fix func"),
+    ("found_failing_test", "failing test", "test"),
+    ("found_any_failing_test", "a test that fails", "any test"),
+    ("right_commit", "right commit", "commit"),
+)
+
+
 def score(results: list[dict]) -> dict:
-    total = len(results)
-
-    def share(key: str) -> float:
-        return round(sum(r[key] for r in results) / total, 3)
-
-    def average(numbers: list[int]) -> float | None:
+    def average(numbers: list[float]) -> float | None:
+        numbers = [number for number in numbers if number is not None]
         return round(sum(numbers) / len(numbers), 2) if numbers else None
 
-    def branches(passes: bool, right_place: bool) -> list[str]:
-        return [
-            r["branch"]
-            for r in results
-            if r["has_fix"]
-            and (r["fix_passes_tests"], r["fix_in_right_function"]) == (passes, right_place)
-        ]
+    def branches(keep) -> list[str]:
+        return [r["branch"] for r in results if keep(r)]
 
+    high = [r for r in results if r["confidence"] == "high"]
     return {
-        "bugs": total,
-        "fix_passes_tests": share("fix_passes_tests"),
-        "fix_in_right_function": share("fix_in_right_function"),
-        "right_commit": share("right_commit"),
+        "bugs": len(results),
+        **{
+            key: round(sum(r[key] for r in results) / len(results), 3)
+            for key, _, _ in SCORES
+        },
+        "confidence": {
+            level: sum(r["confidence"] == level for r in results)
+            for level in ("high", "medium", "low")
+        },
+        # Out of the bugs with high confidence
+        "high_and_fix_passes_tests": sum(r["fix_passes_tests"] for r in high),
+        "high_and_right_function": sum(r["fix_in_right_function"] for r in high),
+        # Changing every function would always hit the right one.
         "average_functions_changed": average(
             [len(r["functions_changed"]) for r in results if r["has_fix"]]
         ),
-        "average_calls": average(
-            [r["model_calls"] for r in results if r["model_calls"] is not None]
+        "average_calls": average([r["model_calls"] for r in results]),
+        "average_seconds": average([r["seconds"] for r in results]),
+        # Where the scores disagree
+        "passes_but_wrong_function": branches(
+            lambda r: r["fix_passes_tests"] and not r["fix_in_right_function"]
         ),
-        # Where the two scores disagree.
-        "passes_but_wrong_function": branches(True, False),
-        "right_function_but_fails": branches(False, True),
-        "high_confidence_but_wrong_function": [
-            r["branch"]
-            for r in results
-            if r["confidence"] == "high" and not r["fix_in_right_function"]
-        ],
-        "no_fix": [r["branch"] for r in results if not r["has_fix"] and not r["error"]],
-        "failed": [r["branch"] for r in results if r["error"]],
+        "right_function_but_fails": branches(
+            lambda r: r["fix_in_right_function"] and not r["fix_passes_tests"]
+        ),
+        "high_but_fix_fails": branches(lambda r: r["high_was_right"] is False),
+        "high_but_wrong_function": branches(
+            lambda r: r["confidence"] == "high" and not r["fix_in_right_function"]
+        ),
+        "not_high_but_fix_passes": branches(
+            lambda r: r["fix_passes_tests"] and r["confidence"] != "high"
+        ),
+        "no_fix": branches(lambda r: not r["has_fix"] and not r["error"]),
+        "failed": branches(lambda r: r["error"]),
     }
 
 
 def print_report(run: dict) -> None:
-    def yes(value: bool) -> str:
-        return "yes" if value else "no"
-
+    results, scores = run["results"], run["scores"]
     print(f"\n{run['dataset']}, lead: {run['model']}, helpers: {run['subagent_model']}\n")
-    print(
-        f"{'bug':<8}{'fix passes tests':<18}{'right function':<16}"
-        f"{'right commit':<14}{'confidence':<12}{'calls':<7}functions changed"
-    )
-    for r in run["results"]:
-        passes = yes(r["fix_passes_tests"]) if r["has_fix"] else "no fix"
-        if r["failed_with_fix"]:
-            passes += f" ({r['failed_with_fix']} fail)"
-        print(
-            f"{r['branch']:<8}{passes:<18}{yes(r['fix_in_right_function']):<16}"
-            f"{yes(r['right_commit']):<14}{r['confidence'] or 'failed':<12}"
-            f"{r['model_calls'] or '-':<7}{', '.join(r['functions_changed']) or 'none'}"
-        )
 
-    scores = run["scores"]
-    print(f"\n{scores['bugs']} bugs")
+    rows = [["bug", *(short for _, _, short in SCORES), "confidence", "calls", "time"]]
+    for r in results:
+        confidence = r["confidence"] or "failed"
+        if r["high_was_right"] is not None:
+            confidence += " (right)" if r["high_was_right"] else " (WRONG)"
+        rows.append(
+            [
+                r["branch"],
+                *("yes" if r[key] else "no" for key, _, _ in SCORES),
+                confidence,
+                str(r["model_calls"] or "-"),
+                _minutes(r["seconds"]),
+            ]
+        )
+    count = len(results)
+    rows.append(
+        [
+            "all",
+            *(f"{sum(r[key] for r in results)}/{count}" for key, _, _ in SCORES),
+            f"{scores['confidence']['high']} high",
+            f"{scores['average_calls'] or '-'}",
+            _minutes(scores["average_seconds"]),
+        ]
+    )
+    widths = [max(map(len, column)) + 2 for column in zip(*rows)]
+    for number, row in enumerate(rows):
+        if number in (1, len(rows) - 1):
+            print("-" * sum(widths))
+        print("".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
+    print("Calls and time in the last row are averages.")
+
+    print(f"\n{'score':<26}share of {count} bugs")
+    for key, name, _ in SCORES:
+        print(f"{name:<26}{scores[key]:.3f}")
+    high = scores["confidence"]["high"]
+    print(
+        f"\nHigh confidence: {high} of {count}. The fix passes the tests in "
+        f"{scores['high_and_fix_passes_tests']} of {high}, and is in the right "
+        f"function in {scores['high_and_right_function']} of {high}"
+    )
+    print(f"Functions changed per fix: {scores['average_functions_changed'] or '-'}")
+    print(f"Calls allowed per bug: {MAX_CALLS}\n")
     for name, key in (
-        ("fix passes tests", "fix_passes_tests"),
-        ("fix in right function", "fix_in_right_function"),
-        ("right commit", "right_commit"),
-    ):
-        print(f"{name:<24}{scores[key]:.3f}")
-    print(f"{'functions changed':<24}{scores['average_functions_changed'] or '-'}")
-    print(f"{'calls used':<24}{scores['average_calls'] or '-'} of {MAX_CALLS}")
-    print()
-    for name, key in (
-        ("Passes the tests, but in another function", "passes_but_wrong_function"),
-        ("Right function, but tests fail", "right_function_but_fails"),
-        ("High confidence, but not the right function", "high_confidence_but_wrong_function"),
+        ("Fix passes, but in another function", "passes_but_wrong_function"),
+        ("Fix in the right function, but tests fail", "right_function_but_fails"),
+        ("High confidence, but the fix fails", "high_but_fix_fails"),
+        ("High confidence, but another function", "high_but_wrong_function"),
+        ("Fix passes, but confidence is not high", "not_high_but_fix_passes"),
         ("No fix", "no_fix"),
         ("Failed", "failed"),
     ):
         print(f"{name}: {', '.join(scores[key]) or 'none'}")
+
+    print("\nWhere it said the bug is, and what its fix changes:")
+    for r in results:
+        changes = ", ".join(r["functions_changed"]) or "nothing"
+        print(f"  {r['branch']}: really in {r['expected_function']}")
+        print(f"    said {r['cause'] or 'nothing'}, fix changes {changes}")
+
+
+def _minutes(seconds: float | None) -> str:
+    if seconds is None:
+        return "-"
+    return f"{int(seconds) // 60}m {int(seconds) % 60:02d}s"
 
 
 def run_eval(

@@ -115,6 +115,8 @@ def job(helper, text="Find the age check"):
 def written(**changes):
     report = {
         "root_cause": "The limit is one too high in src/age.py:2.",
+        "cause_file": "src/age.py",
+        "cause_function": "is_old",
         "evidence": [{"file": "src/age.py", "line": 2, "why": "It adds 1."}],
         "failing_test": FAILED,
         "fix": [
@@ -170,6 +172,8 @@ def test_writes_a_report(conn, groq):
     assert done.report.evidence == [
         inv.CheckedEvidence("src/age.py", 2, "return age > limit + 1", "It adds 1.")
     ]
+    assert done.report.cause == "src/age.py::is_old"
+    assert "Where: `src/age.py::is_old`" in done.report_md
     assert done.report.failing_test == FAILED
     assert "-    return age > limit + 1\n+    return age > limit\n" in done.report.fix
     assert done.report.confidence == "high"
@@ -764,6 +768,51 @@ def test_names_the_functions_that_a_fix_changes(space, old, new, names):
     assert CLASS.count(old) == 1
     changed = inv.changed_functions({"src/age.py": CLASS.replace(old, new)}, space)
     assert changed == [f"src/age.py::{name}" for name in names]
+
+
+CAUSES = """\
+class A:
+    def load(self):
+        return 1
+
+    def save(self):
+        return 1
+
+class B:
+    def save(self):
+        return 2
+"""
+
+
+@pytest.mark.parametrize(
+    ("function", "found"),
+    [
+        ("A.load", "A.load"),
+        ("load()", "A.load"),
+        ("app.age.A.load", "A.load"),
+        ("", None),
+        ("save", "more than one save"),
+        ("A.nope", "no A.nope"),
+        ("B.save", "no helper read B.save"),
+    ],
+)
+def test_place_of_the_cause_is_checked(space, function, found):
+    (space.folder / "src/age.py").write_text(CAUSES)
+    space.get_file("src/age.py", 1, 6)
+    if found is None:
+        assert inv.find_cause("age.py", function, space) == "src/age.py"
+    elif " " in found:
+        with pytest.raises(ToolProblem, match=found):
+            inv.find_cause("age.py", function, space)
+    else:
+        assert inv.find_cause("age.py", function, space) == f"src/age.py::{found}"
+
+
+def test_made_up_cause_is_removed(conn, groq):
+    groq.replies = [*USUAL[:-1], written(cause_function="is_new")]
+    report = run().report
+    assert report.cause is None
+    assert report.removed == ["Cause: there is no is_new in src/age.py"]
 
 
 # The lead starts with the newest commits

@@ -31,14 +31,26 @@ def bug(branch):
     }
 
 
-def report(passes=True, changes=(RIGHT,), commit="abcdef1", confidence="high"):
+TEST = "tests/test_a.py::test_load"
+
+
+def report(
+    passes=True,
+    changes=(RIGHT,),
+    commit="abcdef1",
+    confidence="high",
+    cause=RIGHT,
+    test=f"{TEST}[1]",
+):
     tested = FixTest(passes, passes, 1, 0 if passes else 5, None if passes else "x", "")
-    found = Report("Cause.", [], None, "diff", list(changes), tested, commit, confidence, [])
+    found = Report(
+        "Cause.", cause, [], test, "diff", list(changes), tested, commit, confidence, []
+    )
     return SimpleNamespace(investigation_id=7, report=found, model_calls=20)
 
 
 def no_fix():
-    found = Report("Cause.", [], None, None, [], None, None, "low", [])
+    found = Report("Cause.", None, [], None, None, [], None, None, "low", [])
     return SimpleNamespace(investigation_id=8, report=found, model_calls=25)
 
 
@@ -67,11 +79,18 @@ def agent(monkeypatch, tmp_path):
     return mock
 
 
-def test_the_two_scores_are_separate(agent, capsys):
+@pytest.fixture
+def clock(monkeypatch):
+    """Every investigation takes 90 seconds."""
+    times = iter(range(0, 9_000, 90))
+    monkeypatch.setattr(evals, "time", SimpleNamespace(monotonic=lambda: next(times)))
+
+
+def test_every_score_is_separate(agent, clock, capsys):
     agent.side_effect = [
         report(),
-        report(changes=[WRONG]),
-        report(passes=False, confidence="medium"),
+        report(changes=[WRONG], cause="src/a.py::Reader.save", test="tests/test_a.py::x"),
+        report(passes=False, confidence="medium", cause=WRONG, test=None),
         no_fix(),
         failure(LLMError("bad answer")),
     ]
@@ -80,22 +99,89 @@ def test_the_two_scores_are_separate(agent, capsys):
 
     assert saved["scores"] == {
         "bugs": 5,
+        "cause_in_right_file": 0.4,
+        "cause_in_right_function": 0.2,
         "fix_passes_tests": 0.4,
         "fix_in_right_function": 0.4,
+        "found_failing_test": 0.2,
+        "found_any_failing_test": 0.4,
         "right_commit": 0.6,
+        "confidence": {"high": 2, "medium": 1, "low": 1},
+        "high_and_fix_passes_tests": 2,
+        "high_and_right_function": 1,
         "average_functions_changed": 1.0,
         "average_calls": 21.25,
+        "average_seconds": 90.0,
         "passes_but_wrong_function": ["bug-2"],
         "right_function_but_fails": ["bug-3"],
-        "high_confidence_but_wrong_function": ["bug-2"],
+        "high_but_fix_fails": [],
+        "high_but_wrong_function": ["bug-2"],
+        "not_high_but_fix_passes": [],
         "no_fix": ["bug-4"],
         "failed": ["bug-5"],
     }
     shown = capsys.readouterr().out
-    assert "fix passes tests        0.400" in shown
-    assert "fix in right function   0.400" in shown
-    assert "Passes the tests, but in another function: bug-2" in shown
-    assert "no (5 fail)" in shown and "no fix" in shown
+    table = [line.split() for line in shown.splitlines()]
+    assert ["bug-1", *["yes"] * 7, "high", "(right)", "20", "1m", "30s"] in table
+    assert ["bug-3", "no", "no", "no", "yes", "no", "no", "yes", "medium", "20", "1m", "30s"] in table
+    assert ["bug-5", *["no"] * 7, "failed", "-", "1m", "30s"] in table
+    assert ["all", "2/5", "1/5", "2/5", "2/5", "1/5", "2/5", "3/5", "2", "high", "21.25", "1m", "30s"] in table
+    assert "cause: right function     0.200" in shown
+    assert "Fix passes, but in another function: bug-2" in shown
+    assert "said src/a.py::Reader.save, fix changes src/b.py::other" in shown
+    assert "High confidence: 2 of 5. The fix passes the tests in 2 of 2" in shown
+
+
+@pytest.mark.parametrize(
+    ("done", "right"),
+    [
+        (report(), True),
+        (report(passes=False), False),
+        (report(confidence="medium"), None),
+        (report(passes=False, confidence="low"), None),
+    ],
+)
+def test_high_is_right_if_the_fix_passes_the_tests(agent, capsys, done, right):
+    agent.side_effect = [done]
+    saved = json.loads(evals.run_eval("demo", ["bug-1"]).read_text())
+    assert saved["results"][0]["high_was_right"] is right
+    assert saved["scores"]["high_but_fix_fails"] == (["bug-1"] if right is False else [])
+    assert ("WRONG" in capsys.readouterr().out) == (right is False)
+
+
+@pytest.mark.parametrize(
+    ("cause", "file", "function"),
+    [
+        (RIGHT, True, True),
+        ("src/a.py::Reader.save", True, False),
+        ("src/a.py", True, False),
+        (WRONG, False, False),
+        ("src/b.py::Reader.load", False, False),
+        (None, False, False),
+    ],
+)
+def test_cause_is_scored_apart_from_the_fix(agent, cause, file, function):
+    agent.side_effect = [report(cause=cause)]
+    [result] = json.loads(evals.run_eval("demo", ["bug-1"]).read_text())["results"]
+    assert result["cause_in_right_file"] is file
+    assert result["cause_in_right_function"] is function
+    assert result["fix_in_right_function"] is True
+
+
+@pytest.mark.parametrize(
+    ("test", "same", "fails"),
+    [
+        (TEST, True, True),
+        (f"{TEST}[a::b]", True, True),
+        (f"{TEST}_all", False, True),
+        (None, False, False),
+    ],
+)
+def test_failing_test(agent, test, same, fails):
+    agent.side_effect = [report(test=test)]
+    [result] = json.loads(evals.run_eval("demo", ["bug-1"]).read_text())["results"]
+    assert result["found_failing_test"] is same
+    assert result["found_any_failing_test"] is fails
 
 
 def test_agent_only_gets_the_report_and_its_own_commits(agent):
@@ -127,7 +213,7 @@ def test_wrong_commit(agent, commit):
 
 
 def untested():
-    found = Report("Cause.", [], None, "diff", [RIGHT], None, None, "low", [])
+    found = Report("Cause.", None, [], None, "diff", [RIGHT], None, None, "low", [])
     return SimpleNamespace(investigation_id=7, report=found, model_calls=20)
 
 
