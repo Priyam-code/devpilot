@@ -23,6 +23,9 @@ RESULTS = Path("/tmp/results.xml")
 
 MAX_FAILURES = 20
 MAX_FAILURE_CHARS = 4_000
+# Names are short, so there is room for many more of them. The sandbox service cuts
+# off output that is too long, and the report must still fit.
+MAX_NAMES_CHARS = 60_000
 
 
 def main(size: str, seconds: str, *test_path: str) -> None:
@@ -75,7 +78,13 @@ def read_results() -> dict:
         text = "\n".join(part.text or part.get("message", "") for part in problems)
         # The end of a traceback says what went wrong.
         failures.append({"test": name[:300], "text": text[-MAX_FAILURE_CHARS:]})
-    return {**counts, "failures": failures[:MAX_FAILURES]}
+    names, size = [], 0
+    for failure in failures:
+        size += len(json.dumps(failure["test"]))
+        if size > MAX_NAMES_CHARS:
+            break
+        names.append(failure["test"])
+    return {**counts, "failures": failures[:MAX_FAILURES], "failed_tests": names}
 
 
 if __name__ == "__main__":

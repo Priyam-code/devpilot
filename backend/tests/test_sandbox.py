@@ -316,3 +316,36 @@ def test_pytest_that_could_not_start():
     result = read_output(report(exit_code=4))
     assert result.status == "error"
     assert "lots of output" in result.output
+
+
+@real
+def test_all_failing_tests_are_named(make_repo):
+    """A fix is compared with these names, so the first 20 would not be enough."""
+    repo = make_repo(
+        test_a="""
+            import pytest
+
+            @pytest.mark.parametrize("n", range(65))
+            def test_many(n):
+                assert False
+        """
+    )
+    result = run_tests(repo)
+    assert result.failed == len(result.failed_tests) == 65
+    assert "test_a.py::test_many[64]" in result.failed_tests
+
+
+@real
+def test_very_many_names_still_leave_room_for_the_report(make_repo):
+    repo = make_repo(
+        test_a="""
+            import pytest
+
+            @pytest.mark.parametrize("n", range(400), ids=lambda n: "x" * 200 + str(n))
+            def test_many(n):
+                assert False
+        """
+    )
+    result = run_tests(repo)
+    assert (result.status, result.failed) == ("failed", 400)
+    assert 200 < len(result.failed_tests) < 400

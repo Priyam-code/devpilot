@@ -9,6 +9,7 @@ All tools only read. Problems are raised as ToolProblem, so the model can react.
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -23,7 +24,7 @@ from app.ingest.chunker import Chunk, chunk_file
 from app.ingest.ingest import MAX_EMBED_CHARS, find_python_files
 from app.llm import EMBED_BATCH_SIZE, LLMError, embed, safe_message
 from app.retrieval.search import embed_questions
-from app.sandbox import SandboxError, run_tests
+from app.sandbox import SandboxError, SandboxResult, run_tests
 
 # Repos on this computer, as owner/name. Used before GitHub. See docker-compose.yml.
 LOCAL_REPOS_DIR = Path("/local-repos")
@@ -53,6 +54,8 @@ class Workspace:
         self.lines_seen: dict[str, set[int]] = {}
         self.commits_opened: set[str] = set()
         self.tests_failed: list[str] = []
+        # The first run of all tests, to compare a fix with.
+        self.baseline: SandboxResult | None = None
         self._commits = min(commits, MAX_COMMITS)
         self._index: list[tuple[Chunk, list[float]]] | None = None
 
@@ -142,10 +145,9 @@ class Workspace:
             test_path: A file, folder or test, such as tests/test_a.py::test_b.
                 Leave it out to run all tests.
         """
-        try:
-            result = run_tests(self.folder, test_path)
-        except SandboxError as exc:
-            raise ToolProblem(str(exc)) from exc
+        result = _run_tests(self.folder, test_path)
+        if not test_path and self.baseline is None:
+            self.baseline = result
         for test in result.failed_tests:
             if test not in self.tests_failed:
                 self.tests_failed.append(test)
@@ -154,7 +156,35 @@ class Workspace:
             f"{result.errors} errors\n{result.output}"
         ).strip()
 
-    # used by the checks on the report
+    # used by our own code, not by the models
+
+    def recent_changes(self, limit: int) -> str:
+        """Show the newest commits and what each one changed, without the tests."""
+        commits = self.recent_commits()
+        shown = []
+        for commit in commits:
+            diff = self._git(
+                "show", "--format=%h %s", "--unified=1", "--no-ext-diff",
+                "--no-textconv", commit, "--", ".", ":!tests",
+            )  # fmt: skip
+            size = limit // len(commits)
+            if not diff:
+                diff = f"{commit} changed only tests, or nothing"
+            elif len(diff) > size:
+                diff = f"{diff[:size]}\n[cut: history_checker can read the rest]"
+            else:
+                self.commits_opened.add(commit)
+            shown.append(diff)
+        return "\n\n".join(shown)
+
+    def test_with(self, files: dict[str, str]) -> SandboxResult:
+        """Run all tests on another copy, in which these files have new text."""
+        with tempfile.TemporaryDirectory(prefix="investigate_fix_") as parent:
+            copy = Path(parent, "repo")
+            shutil.copytree(self.folder, copy, ignore=shutil.ignore_patterns(".git"))
+            for name, text in files.items():
+                (copy / name).write_text(text, "utf-8", newline="\n")
+            return _run_tests(copy)
 
     def recent_commits(self) -> list[str]:
         return self._git("log", f"-{self._commits}", "--format=%h").split()
@@ -264,6 +294,13 @@ def _git(*args: str, folder: Path | None = None, protocol: str = "none") -> str:
         env=os.environ | {"GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": protocol},
     )
     return done.stdout.strip("\n")
+
+
+def _run_tests(folder: Path, test_path: str | None = None) -> SandboxResult:
+    try:
+        return run_tests(folder, test_path)
+    except SandboxError as exc:
+        raise ToolProblem(str(exc)) from exc
 
 
 def _embed_chunks(chunks: list[Chunk]) -> list[list[float]]:

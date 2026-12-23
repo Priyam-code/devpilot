@@ -92,8 +92,18 @@ def embed(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def sandbox(monkeypatch):
-    result = SandboxResult("failed", 3, 1, 0, 0, "assert False", (FAILED,))
-    mock = MagicMock(return_value=result)
+    """The one failing test passes as soon as the limit in the code is right."""
+
+    def fake(folder, test_path=None):
+        code = (folder / "src/age.py").read_text()
+        if "limit + 1" in code:
+            return SandboxResult("failed", 3, 1, 0, 0, "assert False", (FAILED,))
+        if "limit" not in code.split("\n", 1)[1]:
+            names = tuple(f"tests/test_age.py::test_{n}" for n in range(3))
+            return SandboxResult("failed", 1, 3, 0, 0, "UnboundLocalError", names)
+        return SandboxResult("passed", 4, 0, 0, 0, "", ())
+
+    mock = MagicMock(side_effect=fake)
     monkeypatch.setattr(workspace, "run_tests", mock)
     return mock
 
@@ -181,9 +191,10 @@ def test_saves_the_run_and_every_step(conn, groq):
         "SELECT agent, model_call, kind, tool, content FROM investigation_steps ORDER BY id"
     ).fetchall()
     assert [inv.InvestigationStep(*step) for step in steps] == done.steps
-    assert [(s.agent, s.kind, s.tool) for s in done.steps[:8]] == [
+    assert [(s.agent, s.kind, s.tool) for s in done.steps[:9]] == [
         ("first_tests", "tool_call", "run_tests"),
         ("first_tests", "tool_result", "run_tests"),
+        ("first_commits", "tool_result", "git_log"),
         ("lead", "tool_call", "task"),
         ("code_searcher", "tool_call", "search_code"),
         ("code_searcher", "tool_result", "search_code"),
@@ -239,7 +250,7 @@ def test_lead_can_keep_a_todo_list(conn, groq):
     todo = says(calls=[("write_todos", {"todos": [{"content": "Look", "status": "pending"}]})])
     groq.replies = [todo, *USUAL]
     done = run()
-    assert done.steps[2].tool == "write_todos" and "Look" in done.steps[2].content
+    assert done.steps[3].tool == "write_todos" and "Look" in done.steps[3].content
     assert done.report.confidence == "high"
 
 
@@ -340,8 +351,7 @@ def test_two_jobs_at_once_run_one_after_the_other(conn, groq):
 def test_lead_starts_with_the_test_results(conn, groq, sandbox):
     groq.replies = [job("code_searcher"), SEARCH, FOUND, STOP, written()]
     done = run()
-    sandbox.assert_called_once()
-    assert FAILED in text_of(groq.requests[0]) or "1 failed" in text_of(groq.requests[0])
+    assert "1 failed" in text_of(groq.requests[0])
     # It cost no model call, and it counts as a test that really failed.
     assert [s.model_call for s in done.steps[:2]] == [0, 0]
     assert done.model_calls == 5
@@ -349,6 +359,7 @@ def test_lead_starts_with_the_test_results(conn, groq, sandbox):
 
 
 def test_first_results_are_kept_short(conn, groq, sandbox):
+    sandbox.side_effect = None
     sandbox.return_value = SandboxResult("failed", 3, 1, 0, 0, "x" * 4_000, (FAILED,))
     groq.replies = USUAL
     run()
@@ -495,7 +506,7 @@ def test_garbled_replies_are_tried_again(conn, groq):
 def test_lead_must_give_a_job_first(conn, groq):
     groq.replies = [STOP, *USUAL]
     done = run()
-    assert "Stopped too early" in done.steps[2].content
+    assert "Stopped too early" in done.steps[3].content
     assert done.report.confidence == "high"
 
 
@@ -518,7 +529,10 @@ def test_sandbox_problem_does_not_stop_it(conn, groq, sandbox):
     done = run()
     assert any("sandbox is not running" in s.content for s in done.steps)
     assert done.report.failing_test is None
-    assert done.report.confidence == "medium"
+    # The fix is still shown, but it doesn't count, because it wasn't tested.
+    assert done.report.fix and done.report.fix_test is None
+    assert "could not be tested" in done.report_md
+    assert done.report.confidence == "low"
 
 
 def test_groq_errors_fail_the_run_without_the_key(conn, groq):
@@ -593,7 +607,8 @@ def edit(old, new, file="src/age.py"):
 
 def test_diff_fits_even_with_wrong_indentation(space):
     space.get_file("src/age.py")
-    diff = inv.make_diff([edit("return age > limit + 1", "return age > limit")], space)
+    files = inv.apply_edits([edit("return age > limit + 1", "return age > limit")], space)
+    diff = inv.make_diff(files, space)
     assert "+    return age > limit\n" in diff
     # The diff really applies, and nothing was changed by making it.
     assert (space.folder / "src/age.py").read_text() == BAD
@@ -609,18 +624,175 @@ def test_diff_fits_even_with_wrong_indentation(space):
         (edit("", "x = 1"), "old must be lines"),
         (edit("def test_limit(): ...", "", "tests/test_age.py"), "is a test"),
         (edit("root", "x", "/etc/passwd"), "There is no file"),
+        (edit("hello", "x", "README"), "is not Python"),
     ],
 )
 def test_bad_fixes_are_refused(space, change, problem):
     space.get_file("src/age.py")
     space.get_file("tests/test_age.py")
+    space.get_file("README")
     with pytest.raises(ToolProblem, match=problem):
-        inv.make_diff([change], space)
+        inv.make_diff(inv.apply_edits([change], space), space)
 
 
 def test_fix_for_an_unread_file_is_refused(space):
     with pytest.raises(ToolProblem, match="no helper read"):
-        inv.make_diff([edit("return age > limit + 1", "return age > limit")], space)
+        inv.apply_edits([edit("return age > limit + 1", "return age > limit")], space)
+
+
+# The fix is tested before it is reported
+
+
+def fix_to(new):
+    return written(
+        fix=[{"file": "src/age.py", "old": "    return age > limit + 1", "new": new}]
+    )
+
+
+# Valid Python, but it breaks other tests. This happened on bug-4.
+BROKEN = fix_to("    return old")
+
+
+def test_working_fix_is_reported_as_tested(conn, groq, sandbox):
+    groq.replies = USUAL
+    done = run()
+    tested = done.report.fix_test
+    assert (tested.works, tested.all_passed) == (True, True)
+    assert (tested.failed_before, tested.failed_after) == (1, 0)
+    assert done.report.fix_changes == ["src/age.py::is_old"]
+    assert "Tested in the sandbox: it works" in done.report_md
+    assert "Don't use as is" not in done.report_md
+    # It ran on another copy, which is gone now.
+    first, *_, last = [call.args[0] for call in sandbox.call_args_list]
+    assert first != last and not last.exists()
+
+
+def test_broken_fix_can_be_corrected_once(conn, groq):
+    groq.replies = [*USUAL[:-1], BROKEN, written()]
+    done = run()
+    asked = text_of(groq.requests[-1])
+    assert "it breaks tests that passed before" in asked and "UnboundLocalError" in asked
+    assert "3 tests fail with it, 1 without it" in asked
+    # It also sees what it wrote.
+    assert "return old" in asked
+    assert done.report.fix_test.works and done.report.confidence == "high"
+    assert len([s for s in done.steps if s.agent == "fix_test"]) == 2
+
+
+def test_fix_that_stays_broken_is_never_high(conn, groq):
+    groq.replies = [*USUAL[:-1], BROKEN, BROKEN]
+    done = run()
+    assert done.model_calls == len(USUAL) + 1
+    assert not done.report.fix_test.works
+    assert done.report.confidence == "medium"
+    assert "**Don't use as is.** Tested in the sandbox" in done.report_md
+
+
+def test_worse_correction_is_not_used(conn, groq):
+    first = written(suspect_commit="abcdef1")
+    groq.replies = [*USUAL[:-1], first, BROKEN]
+    done = run()
+    assert done.report.fix_test.works and done.report.confidence == "high"
+
+
+def result(status="failed", passed=3, failed=1, skipped=0, names=(FAILED,)):
+    return SandboxResult(status, passed, failed, 0, skipped, "out", tuple(names))
+
+
+@pytest.mark.parametrize(
+    ("after", "problem"),
+    [
+        (result("passed", 4, 0, names=()), None),
+        (result(), "still fails"),
+        (result(names=["tests/test_age.py::new"]), "it breaks tests"),
+        (result("error", 0, 0, names=()), "could not finish"),
+        (result("timed_out", 0, 0, names=()), "could not finish"),
+        # The test was skipped or is gone, instead of fixed.
+        (result("passed", 3, 0, skipped=1, names=()), "doesn't make a failing test pass"),
+        (result("passed", 4, 0, skipped=1, names=()), "doesn't make a failing test pass"),
+        # Not all names are listed.
+        (result(passed=5, failed=30, names=()), "too many tests fail"),
+    ],
+)
+def test_what_counts_as_a_working_fix(space, sandbox, after, problem):
+    space.baseline = result()
+    sandbox.side_effect = [after]
+    tested = inv.try_fix({"src/age.py": GOOD}, FAILED, space)
+    assert tested.works == (problem is None)
+    assert problem is None or problem in tested.problem
+
+
+def test_other_old_failures_do_not_count_against_a_fix(space, sandbox):
+    other = "tests/test_age.py::other"
+    space.baseline = result(passed=2, failed=2, names=[FAILED, other])
+    sandbox.side_effect = [result(names=[other])]
+    tested = inv.try_fix({"src/age.py": GOOD}, FAILED, space)
+    assert tested.works and not tested.all_passed
+
+
+CLASS = """\
+LIMIT = 1
+
+class A:
+    size = 2
+
+    @property
+    def load(self):
+        def inner():
+            return 1
+        return inner
+
+    def save(self):
+        return 2
+"""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "names"),
+    [
+        ("            return 1", "            return 5", ["A.load"]),
+        ("    @property\n", "", ["A.load"]),
+        ("        return 2\n", "        x = 1\n        return 2\n", ["A.save"]),
+        ("    size = 2", "    size = 3", ["A"]),
+        ("LIMIT = 1", "LIMIT = 2", ["(top level)"]),
+        ("    def save(self):\n        return 2\n", "", ["A.save"]),
+        ("    size = 2\n", "    size = 2\n\n    def new(self):\n        pass\n", ["A.new"]),
+    ],
+)
+def test_names_the_functions_that_a_fix_changes(space, old, new, names):
+    (space.folder / "src/age.py").write_text(CLASS)
+    assert CLASS.count(old) == 1
+    changed = inv.changed_functions({"src/age.py": CLASS.replace(old, new)}, space)
+    assert changed == [f"src/age.py::{name}" for name in names]
+
+
+# The lead starts with the newest commits
+
+
+def test_lead_starts_with_the_recent_changes(conn, groq, repos):
+    groq.replies = USUAL
+    done = run()
+    first = text_of(groq.requests[0])
+    assert repos.bug_commit in first and "+    return age > limit + 1" in first
+    assert "base" not in first
+    assert done.steps[2].agent == "first_commits" and done.steps[2].model_call == 0
+
+
+def test_suspect_commit_can_come_from_the_first_look(conn, groq, repos):
+    groq.replies = [*USUAL[:-1], written(suspect_commit=repos.bug_commit)]
+    assert run().report.suspect_commit == repos.bug_commit
+
+
+def test_recent_changes_stop_at_the_given_number(conn):
+    with open_workspace("ada/demo", "bug", commits=4) as space:
+        shown = space.recent_changes(4_000)
+        assert "Update age" in shown and "Clean code" not in shown
+        assert len(space.commits_opened) == 4
+
+
+def test_changes_that_were_cut_do_not_count_as_seen(space):
+    assert "[cut: history_checker can read the rest]" in space.recent_changes(100)
+    assert not space.commits_opened
 
 
 # The copy of the branch, and the tools
@@ -708,7 +880,8 @@ def test_route_returns_the_report_and_steps(conn, groq):
     assert body["report"]["failing_test"] == FAILED
     assert body["report_md"].startswith("# Bug investigation")
     agents = {step["agent"] for step in body["steps"]}
-    assert agents == {"first_tests", "lead", "code_searcher", "test_runner"}
+    ours = {"first_tests", "first_commits", "fix_test"}
+    assert agents == ours | {"lead", "code_searcher", "test_runner"}
 
 
 def test_route_errors(conn, groq):

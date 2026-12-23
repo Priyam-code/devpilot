@@ -51,7 +51,7 @@ class SandboxResult:
     skipped: int
     # What went wrong, shortened. Empty if everything passed.
     output: str
-    # The names that pytest accepts, such as tests/test_a.py::test_b. At most 20.
+    # The names that pytest accepts, such as tests/test_a.py::test_b.
     failed_tests: tuple[str, ...] = ()
 
 
@@ -67,7 +67,10 @@ class Report(BaseModel):
     failed: int = 0
     errors: int = 0
     skipped: int = 0
+    # The first 20, with what went wrong
     failures: list[Failure] = []
+    # The names of all of them, unless there are very many
+    failed_tests: list[str] = []
 
 
 def run_tests(repo_path: str | Path, test_path: str | None = None) -> SandboxResult:
@@ -139,6 +142,7 @@ def read_output(output: str, repo: Path | None = None) -> SandboxResult:
     if repo:
         for failure in report.failures:
             failure.test = _pytest_name(repo, failure.test)
+        report.failed_tests = [_pytest_name(repo, name) for name in report.failed_tests]
     status = "error"
     if report.timed_out:
         status = "timed_out"
@@ -163,7 +167,7 @@ def read_output(output: str, repo: Path | None = None) -> SandboxResult:
         report.errors,
         report.skipped,
         text,
-        tuple(failure.test for failure in report.failures),
+        tuple(report.failed_tests),
     )
 
 
