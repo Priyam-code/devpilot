@@ -42,6 +42,52 @@ docker compose exec api python /evals/run_evals.py --method vector
 
 Add `--split test` only for a final comparison.
 
+## Phase 3 results
+
+The triage agent reads a GitHub issue, searches the code, and suggests a label and the files that matter. We ran it on 10 closed [itsdangerous](https://github.com/pallets/itsdangerous) issues whose fix is known, and compared it with simple guessing. The model was `openai/gpt-oss-120b` on Groq.
+
+| | Agent | Guessing | How the guess works |
+|---|---|---|---|
+| Right label | **0.700** | 0.500 | Always "feature" |
+| Found a fixed file | **0.900** | 0.700 | Always `serializer.py` and `timed.py` |
+| Files listed (average) | 1.10 | 2.00 | |
+
+- **Right label**: the share of issues where the label matched ours.
+- **Found a fixed file**: the share where the agent listed at least one file that the real fix changed.
+
+**Steps**
+
+A step is one call to the model, and the limit is 8. The average was 5.60, and issues 155 and 124 hit the limit. No run failed.
+
+An earlier version of the agent averaged 6.33 steps, but on only 3 issues (375, 150 and 74). On those same 3 issues the new version averaged 6.00, so the fair comparison is 6.33 to 6.00, a small gain.
+
+**Wrong answers**
+
+- **155**, "Remove the fallback signer": said bug, should be feature. It found the right file.
+- **146**, "Use json instead of simplejson": said question, should be feature. It answered without searching and listed no files.
+- **124**, "Inconsistency in date_signed parameter": said question, should be bug. It found the right file.
+
+**Limits**
+
+- The agent sees today's code, where these issues are already fixed. So this tests if it finds the right place, not if it can spot a live bug.
+- With 10 issues from one small repo, a single issue moves a score by 0.1.
+
+### Known issues / next fixes
+
+- It can answer without searching the code (issue 146).
+- It opens the same file twice. Only repeated searches are refused.
+- It asks for line numbers, which the file tool doesn't support, and that wastes a step.
+- It labels polite requests as questions, such as "Is there any way that we can...?"
+- Its confidence measures the files it looked at, not the label. Two of the three wrong labels came with high confidence.
+
+Fixes should be checked on new issues, not on these same 10. Otherwise the agent gets tuned to this test, and the score looks better than it is.
+
+To run this eval (up to 80 Groq calls):
+
+```
+docker compose exec api python /evals/run_triage_eval.py
+```
+
 ## Phase 4: writing to GitHub, with a person in charge
 
 DevPilot can add a label and post a comment on a GitHub issue, but only after a person approves each one.

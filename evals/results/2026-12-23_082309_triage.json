@@ -1,0 +1,232 @@
+{
+  "created_at": "2026-12-23T08:23:09+00:00",
+  "model": "openai/gpt-oss-120b",
+  "dataset": "itsdangerous_triage",
+  "scores": {
+    "issues": 10,
+    "label_accuracy": 0.7,
+    "found_fixed_file": 0.9,
+    "average_files_listed": 1.1,
+    "average_steps": 5.6,
+    "hit_step_limit": [
+      155,
+      124
+    ],
+    "failed": [],
+    "baselines": {
+      "label": "feature",
+      "label_accuracy": 0.5,
+      "files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/timed.py"
+      ],
+      "found_fixed_file": 0.7
+    }
+  },
+  "results": [
+    {
+      "issue_number": 375,
+      "title": "use of `hashlib.sha1` causes issue in FIPS build",
+      "expected_label": "bug",
+      "label": "bug",
+      "fixed_files": [
+        "src/itsdangerous/signer.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/signer.py"
+      ],
+      "found": [
+        "src/itsdangerous/signer.py"
+      ],
+      "confidence": "medium",
+      "summary": "The issue arises because the module imported hashlib.sha1 at import time, which fails on FIPS\u2011restricted builds where SHA\u20111 is unavailable. The code now introduces a _lazy_sha1 helper and sets the default HMAC digest method to this lazy wrapper, preventing the import\u2011time failure.",
+      "steps_used": 6,
+      "error": null,
+      "run_id": 8
+    },
+    {
+      "issue_number": 370,
+      "title": "deprecate `__version__`",
+      "expected_label": "feature",
+      "label": "feature",
+      "fixed_files": [
+        "src/itsdangerous/__init__.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/__init__.py"
+      ],
+      "found": [
+        "src/itsdangerous/__init__.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue proposes deprecating the __version__ attribute in the itsdangerous package, arguing that runtime version lookup should use importlib.metadata instead. The current codebase does not show an explicit __version__ definition, but it would reside in the package's __init__ module.",
+      "steps_used": 5,
+      "error": null,
+      "run_id": 9
+    },
+    {
+      "issue_number": 347,
+      "title": "Consider making `Serializer` generic in `t.AnyStr` for type checking to avoid overly ambiguous return types",
+      "expected_label": "feature",
+      "label": "feature",
+      "fixed_files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/timed.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "found": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue proposes making the `Serializer` class generic over `str` or `bytes` so that methods like `dumps` have a precise return type instead of the ambiguous `str | bytes`. The current code defines `Serializer` as a generic type with overloads in `serializer.py` and concrete subclasses such as `URLSafeSerializer` inherit from `Serializer[str]`, which already implements the suggested typing improvement. The discussion revolves around refining these type hints for better static analysis.",
+      "steps_used": 4,
+      "error": null,
+      "run_id": 10
+    },
+    {
+      "issue_number": 300,
+      "title": "catch overflow error on 32bit platforms",
+      "expected_label": "bug",
+      "label": "bug",
+      "fixed_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "found": [
+        "src/itsdangerous/timed.py"
+      ],
+      "confidence": "high",
+      "summary": "The test fails on 32\u2011bit platforms because `TimestampSigner.timestamp_to_datetime` calls `datetime.fromtimestamp`, which raises an `OverflowError` for very large timestamps. The overflow is caught in some error\u2011handling paths but not when `unsign(..., return_timestamp=True)` returns the datetime, causing an uncaught exception.",
+      "steps_used": 6,
+      "error": null,
+      "run_id": 11
+    },
+    {
+      "issue_number": 155,
+      "title": "Remove the fallback signer",
+      "expected_label": "feature",
+      "label": "bug",
+      "fixed_files": [
+        "src/itsdangerous/serializer.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/serializer.py"
+      ],
+      "found": [
+        "src/itsdangerous/serializer.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue asked to remove the default fallback signer (SHA\u2011512) that was temporarily added, because it caused compatibility and size problems. In the current code the Serializer class sets the fallback_signers default to an empty list, so no default fallback signer is present.",
+      "steps_used": 8,
+      "error": null,
+      "run_id": 12
+    },
+    {
+      "issue_number": 150,
+      "title": "Return timezone-aware datetime values",
+      "expected_label": "feature",
+      "label": "feature",
+      "fixed_files": [
+        "src/itsdangerous/timed.py",
+        "src/itsdangerous/exc.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "found": [
+        "src/itsdangerous/timed.py"
+      ],
+      "confidence": "medium",
+      "summary": "The issue asks for datetime values returned by the library to be timezone\u2011aware. The TimestampSigner in src/itsdangerous/timed.py now creates aware datetime objects via datetime.fromtimestamp(..., tz=timezone.utc) and its unsign method returns an aware datetime when requested, satisfying the request.",
+      "steps_used": 7,
+      "error": null,
+      "run_id": 13
+    },
+    {
+      "issue_number": 146,
+      "title": "Use json instead of simplejson",
+      "expected_label": "feature",
+      "label": "question",
+      "fixed_files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/_json.py",
+        "src/itsdangerous/__init__.py"
+      ],
+      "relevant_files": [],
+      "found": [],
+      "confidence": "low",
+      "summary": "The issue asks whether the project should stop preferring simplejson over the built\u2011in json module. It notes that simplejson is only needed for older Python versions or for features like Decimal serialization, and points out performance regressions when simplejson falls back to a pure\u2011Python implementation.",
+      "steps_used": 2,
+      "error": null,
+      "run_id": 14
+    },
+    {
+      "issue_number": 126,
+      "title": "TimedSerializer accepts timestamps from the future",
+      "expected_label": "bug",
+      "label": "bug",
+      "fixed_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "found": [
+        "src/itsdangerous/timed.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue reports that TimedSerializer accepted timestamps from the future because only an upper age bound was enforced. In the current code the TimestampSigner.unsign method now checks both `age > max_age` and `age < 0`, rejecting future timestamps. This added validation addresses the problem described.",
+      "steps_used": 5,
+      "error": null,
+      "run_id": 15
+    },
+    {
+      "issue_number": 124,
+      "title": "Inconsistency in date_signed parameter when raising BadTimeSignature vs SignatureExpired",
+      "expected_label": "bug",
+      "label": "question",
+      "fixed_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "found": [
+        "src/itsdangerous/timed.py"
+      ],
+      "confidence": "high",
+      "summary": "The issue highlights that the TimestampSigner.unsign method raises BadTimeSignature with a datetime for the date_signed argument in one branch, while another branch (or related code) passes an int timestamp, leading to inconsistent types for downstream handling. The relevant code is in src/itsdangerous/timed.py where BadTimeSignature and SignatureExpired are constructed.",
+      "steps_used": 8,
+      "error": null,
+      "run_id": 16
+    },
+    {
+      "issue_number": 74,
+      "title": "Serializer.load_payload overrides in subclasses have incompatible signatures",
+      "expected_label": "bug",
+      "label": "bug",
+      "fixed_files": [
+        "src/itsdangerous/url_safe.py"
+      ],
+      "relevant_files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "found": [
+        "src/itsdangerous/url_safe.py"
+      ],
+      "confidence": "medium",
+      "summary": "Mypy reports that `Serializer.load_payload` accepts an optional `serializer` keyword, but subclasses such as `JSONWebSignatureSerializer` (and the mixin in `url_safe.py`) define `load_payload` with different parameters, breaking signature compatibility. The base implementation is in `serializer.py` while the mixin override is in `url_safe.py`, showing the discrepancy.",
+      "steps_used": 5,
+      "error": null,
+      "run_id": 17
+    }
+  ]
+}
