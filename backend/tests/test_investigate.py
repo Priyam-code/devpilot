@@ -181,11 +181,14 @@ def test_saves_the_run_and_every_step(conn, groq):
         "SELECT agent, model_call, kind, tool, content FROM investigation_steps ORDER BY id"
     ).fetchall()
     assert [inv.InvestigationStep(*step) for step in steps] == done.steps
-    assert [(s.agent, s.kind, s.tool) for s in done.steps[:5]] == [
+    assert [(s.agent, s.kind, s.tool) for s in done.steps[:8]] == [
+        ("first_tests", "tool_call", "run_tests"),
+        ("first_tests", "tool_result", "run_tests"),
         ("lead", "tool_call", "task"),
         ("code_searcher", "tool_call", "search_code"),
         ("code_searcher", "tool_result", "search_code"),
         ("code_searcher", "answer", None),
+        ("lead", "tool_result", "task"),
         ("lead", "tool_call", "task"),
     ]
 
@@ -225,17 +228,18 @@ def test_helpers_have_their_own_memory(conn, groq):
     assert "Find the age check" in text_of(first) and REPORT not in text_of(first)
     assert "Run the tests" in text_of(second)
     assert "Find the age check" not in text_of(second)
-    # The lead sees the answer, but not the code that the helper read.
+    # The lead sees the summary, but not what the helper's tools returned.
     lead = systems(groq, "lead-model")[1]
     assert "adds 1 to the limit" in text_of(lead)
-    assert "def is_old" not in text_of(lead)
+    assert "src/age.py is_old" in text_of(systems(groq, "helper-model")[1])
+    assert "src/age.py is_old" not in text_of(lead)
 
 
 def test_lead_can_keep_a_todo_list(conn, groq):
     todo = says(calls=[("write_todos", {"todos": [{"content": "Look", "status": "pending"}]})])
     groq.replies = [todo, *USUAL]
     done = run()
-    assert done.steps[0].tool == "write_todos" and "Look" in done.steps[0].content
+    assert done.steps[2].tool == "write_todos" and "Look" in done.steps[2].content
     assert done.report.confidence == "high"
 
 
@@ -326,8 +330,154 @@ def test_two_jobs_at_once_run_one_after_the_other(conn, groq):
     ])  # fmt: skip
     groq.replies = [both, FOUND, FOUND, STOP, written()]
     done = run()
-    agents = [s.agent for s in done.steps[:4]]
-    assert agents == ["lead", "code_searcher", "lead", "code_searcher"]
+    agents = [s.agent for s in done.steps if s.kind in ("tool_call", "answer")]
+    assert agents[1:5] == ["lead", "code_searcher", "lead", "code_searcher"]
+
+
+# Tests run before the lead starts
+
+
+def test_lead_starts_with_the_test_results(conn, groq, sandbox):
+    groq.replies = [job("code_searcher"), SEARCH, FOUND, STOP, written()]
+    done = run()
+    sandbox.assert_called_once()
+    assert FAILED in text_of(groq.requests[0]) or "1 failed" in text_of(groq.requests[0])
+    # It cost no model call, and it counts as a test that really failed.
+    assert [s.model_call for s in done.steps[:2]] == [0, 0]
+    assert done.model_calls == 5
+    assert done.report.failing_test == FAILED
+
+
+def test_first_results_are_kept_short(conn, groq, sandbox):
+    sandbox.return_value = SandboxResult("failed", 3, 1, 0, 0, "x" * 4_000, (FAILED,))
+    groq.replies = USUAL
+    run()
+    assert "x" * 1_900 in text_of(groq.requests[0])
+    assert "x" * 2_001 not in text_of(groq.requests[0])
+
+
+# What a helper sends to the lead
+
+LONG = "src/age.py: I looked at it.\n" + "blah " * 1_000 + "\nLine 2 adds 1 to the limit."
+
+
+def lead_got(done):
+    """What the lead saw of the first job."""
+    return next(s.content for s in done.steps if s.agent == "lead" and s.kind == "tool_result")
+
+
+def test_lead_gets_the_real_code_at_the_named_lines(conn, groq):
+    groq.replies = USUAL
+    done = run()
+    assert "2:     return age > limit + 1" in lead_got(done)
+    assert "2:     return age > limit + 1" in text_of(systems(groq, "lead-model")[1])
+
+
+def test_long_answer_is_written_again(conn, groq):
+    groq.replies = [job("code_searcher"), SEARCH, says(LONG), FOUND, STOP, written()]
+    done = run()
+    again = groq.requests[3]
+    assert again["model"] == "helper-model" and "tools" not in again
+    assert "the limit is 1,500" in text_of(again)
+    assert lead_got(done).startswith("src/age.py:2 adds 1 to the limit.")
+
+
+def test_answer_that_stays_too_long_keeps_its_end(conn, groq):
+    """On bug-1 the end was cut off, and that was where the wrong line was."""
+    groq.replies = [job("code_searcher"), SEARCH, says(LONG), says(LONG), STOP, written()]
+    done = run()
+    got = lead_got(done)
+    assert "Line 2 adds 1 to the limit." in got
+    assert "2:     return age > limit + 1" in got
+    assert len(got) < inv.MAX_SUMMARY_CHARS + inv.MAX_QUOTED_CHARS + 100
+    assert done.model_calls == len(groq.requests) == 6
+
+
+def test_too_many_code_lines_are_refused(conn, groq):
+    code = "Finding: src/age.py:2\n```\n" + "x = 1\n" * 11 + "```"
+    groq.replies = [job("code_searcher"), SEARCH, says(code), says(code), STOP, written()]
+    done = run()
+    assert "11 lines of code" in text_of(groq.requests[3])
+    assert lead_got(done).count("x = 1") == inv.MAX_SUMMARY_CODE_LINES
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("Finding: x\nWhere: src/a.py:1\n" + "1: x\n" * 10, True),
+        ("1: x\n" * 11, False),
+        ("a" * 1_500, True),
+        ("a" * 1_501, False),
+    ],
+)
+def test_summary_limits(text, ok):
+    assert (inv.summary_problem(text) is None) == ok
+    short = inv.shorten_summary(text)
+    assert len(short) <= inv.MAX_SUMMARY_CHARS and (short == text) == ok
+
+
+def test_unreadable_summary_is_tried_once_more(conn, groq):
+    looks = [says(calls=[("search_code", {"query": str(n)})]) for n in range(4)]
+    groq.replies = [job("code_searcher"), *looks, GARBLED, FOUND, STOP, written()]
+    done = run()
+    assert len(systems(groq, "helper-model")) == inv.MAX_HELPER_CALLS + 1
+    assert "adds 1 to the limit" in lead_got(done)
+
+
+def test_only_one_spare_call_per_job(conn, groq):
+    looks = [says(calls=[("search_code", {"query": str(n)})]) for n in range(4)]
+    groq.replies = [job("code_searcher"), *looks, GARBLED, GARBLED, STOP, written(evidence=[])]
+    done = run()
+    assert len(systems(groq, "helper-model")) == inv.MAX_HELPER_CALLS + 1
+    # The lead still learns what was tried.
+    assert "I tried: search_code" in lead_got(done)
+
+
+def test_spare_call_also_fits_the_total_limit(conn, groq, monkeypatch):
+    monkeypatch.setattr(inv, "MAX_CALLS", 5)
+    groq.replies = [job("code_searcher"), SEARCH, says(LONG), written(), written()]
+    done = run()
+    assert done.model_calls == len(groq.requests) <= 5
+    assert "Line 2 adds 1" in lead_got(done)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "src/age.py:2",
+        "age.py:1-2",
+        "`src/age.py`, lines 1\u20112",
+        "In src/age.py the check is on line 2.",
+        "src/age.py lines 1-99999999999",
+    ],
+)
+def test_ways_to_name_lines(space, text):
+    space.get_file("src/age.py")
+    assert "2:     return age > limit + 1" in inv.quote_code(text, space, 0, 500)
+
+
+def test_only_seen_lines_are_quoted(space):
+    space.get_file("src/age.py", 1, 1)
+    assert inv.quote_code("src/age.py:2 and src/nope.py:1", space, 0, 500) == ""
+    assert "return" not in inv.quote_code("src/age.py:1", space, 5, 500)
+
+
+def test_most_exact_lines_are_quoted_first(space):
+    space.lines_seen["src/age.py"] = {1, 2}
+    # Only one line fits. It must be the one that was named exactly.
+    quoted = inv.quote_code("src/age.py:1-2, and src/age.py:2", space, 0, 32)
+    assert quoted == "src/age.py\n2:     return age > limit + 1"
+
+
+def test_other_names_for_options_work(conn, groq):
+    look = says(calls=[("get_file", {"path": "src/age.py", "line_start": 2, "line_end": 2})])
+    groq.replies = [job("code_searcher"), look, FOUND, STOP, written()]
+    done = run()
+    assert "2:     return age > limit + 1" in lead_got(done)
+    assert "1: def is_old" not in lead_got(done)
+    # Using both names at once is still refused.
+    both = {"name": "get_file", "args": {"start_line": 1, "line_start": 2}}
+    assert inv._with_our_names(both) == both
 
 
 # When a model gets it wrong
@@ -345,7 +495,7 @@ def test_garbled_replies_are_tried_again(conn, groq):
 def test_lead_must_give_a_job_first(conn, groq):
     groq.replies = [STOP, *USUAL]
     done = run()
-    assert "Stopped too early" in done.steps[0].content
+    assert "Stopped too early" in done.steps[2].content
     assert done.report.confidence == "high"
 
 
@@ -557,7 +707,8 @@ def test_route_returns_the_report_and_steps(conn, groq):
     body = response.json()
     assert body["report"]["failing_test"] == FAILED
     assert body["report_md"].startswith("# Bug investigation")
-    assert {step["agent"] for step in body["steps"]} == {"lead", "code_searcher", "test_runner"}
+    agents = {step["agent"] for step in body["steps"]}
+    assert agents == {"first_tests", "lead", "code_searcher", "test_runner"}
 
 
 def test_route_errors(conn, groq):
