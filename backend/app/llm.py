@@ -66,11 +66,13 @@ def _gemini_client() -> OpenAI:
 
 def chat(messages: list[ChatCompletionMessageParam]) -> str:
     """Send a conversation to the chat model and return its reply."""
-    return _chat(_groq_client(), messages)
-
-
-def _chat(client: OpenAI, messages: list[ChatCompletionMessageParam]) -> str:
     model = _require("CHAT_MODEL", get_settings().chat_model)
+    return _chat(_groq_client(), model, messages)
+
+
+def _chat(
+    client: OpenAI, model: str, messages: list[ChatCompletionMessageParam]
+) -> str:
     response = client.chat.completions.create(model=model, messages=messages)
     return response.choices[0].message.content or ""
 
@@ -137,12 +139,23 @@ def _retry_delay(exc: RateLimitError, attempt: int) -> float:
 
 
 def check_chat() -> str | None:
-    """Make one tiny chat call. Return None if it worked, else the error message."""
+    """Check that CHAT_MODEL answers. Return None if it does, else the error."""
+    return _check_model("CHAT_MODEL", get_settings().chat_model)
+
+
+def check_subagent() -> str | None:
+    """Check that SUBAGENT_MODEL answers. Return None if it does, else the error."""
+    return _check_model("SUBAGENT_MODEL", get_settings().subagent_model)
+
+
+def _check_model(name: str, model: str) -> str | None:
+    """Make one tiny chat call."""
     try:
+        _require(name, model)
         client = _groq_client().with_options(
             max_retries=0, timeout=HEALTH_TIMEOUT_SECONDS
         )
-        _chat(client, [{"role": "user", "content": "Reply with: ok"}])
+        _chat(client, model, [{"role": "user", "content": "Reply with: ok"}])
     except (OpenAIError, LLMError) as exc:
         return safe_message(exc)
     return None

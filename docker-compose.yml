@@ -40,9 +40,32 @@ services:
       - ./evals:/evals
       # MCP servers: small programs that give the agents tools.
       - ./mcp-servers:/mcp-servers
+      # The practice repo, for bug branches that aren't on GitHub. "ro" means
+      # read-only, so nothing in it can be changed from here.
+      - ../devpilot-playground:/local-repos/Priyam-code/devpilot-playground:ro
     depends_on:
       db:
         condition: service_healthy
+
+  # Runs a repo's tests in separate, locked-down containers. It has no "ports", so
+  # only the other services here can reach it, and it gets no keys from .env.
+  sandbox:
+    build: ./sandbox
+    volumes:
+      # The Docker socket lets it start containers. Whoever has this controls the
+      # whole computer, so never add this line to another service.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      test-image:
+        condition: service_completed_successfully
+
+  # Builds the image that the tests run in. It has nothing to do itself, so it
+  # stops right away. "Exited (0)" is normal.
+  test-image:
+    build: ./sandbox/test-image
+    image: devpilot-test-image
+    entrypoint: ["true"]
+    network_mode: none
 
 volumes:
   db_data:

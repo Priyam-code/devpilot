@@ -25,6 +25,7 @@ def make_settings(**overrides):
         "groq_api_key": GROQ_KEY,
         "groq_base_url": "https://groq.test",
         "chat_model": "chat-model",
+        "subagent_model": "subagent-model",
         "gemini_api_key": GEMINI_KEY,
         "gemini_base_url": "https://gemini.test",
         "embed_model": "embed-model",
@@ -202,9 +203,11 @@ def test_health_ok(fake):
 
     assert get_health().json() == {
         "groq": {"status": "ok"},
+        "groq_subagent": {"status": "ok"},
         "gemini": {"status": "ok", "vector_size": 768},
     }
-    assert fake.groq.chat.completions.create.call_count == 1
+    calls = fake.groq.chat.completions.create.call_args_list
+    assert [call.kwargs["model"] for call in calls] == ["chat-model", "subagent-model"]
     assert fake.gemini.embeddings.create.call_count == 1
 
 
@@ -220,6 +223,7 @@ def test_health_reports_errors_without_keys(fake):
 
     assert response.json() == {
         "groq": {"status": "error", "error": "bad key [key removed]"},
+        "groq_subagent": {"status": "error", "error": "bad key [key removed]"},
         "gemini": {"status": "error", "error": "slow down [key removed]"},
     }
     # The health check tries each provider only once.
@@ -227,15 +231,40 @@ def test_health_reports_errors_without_keys(fake):
     fake.sleep.assert_not_called()
 
 
+def test_health_when_only_the_subagent_model_fails(fake):
+    def create(model, messages):
+        if model == "subagent-model":
+            raise api_error(RateLimitError, 429)
+        return chat_response("ok")
+
+    fake.groq.chat.completions.create.side_effect = create
+    fake.gemini.embeddings.create.side_effect = lambda **_: embed_response(input=["1"])
+
+    body = get_health().json()
+
+    assert body["groq"] == {"status": "ok"}
+    assert body["groq_subagent"] == {"status": "error", "error": "slow down"}
+
+
 def test_health_names_missing_settings(fake, monkeypatch):
-    blank = make_settings(chat_model="", gemini_api_key="")
+    blank = make_settings(chat_model="", subagent_model="", gemini_api_key="")
     monkeypatch.setattr(llm, "get_settings", lambda: blank)
 
     assert get_health().json() == {
         "groq": {"status": "error", "error": "CHAT_MODEL is not set in .env"},
+        "groq_subagent": {
+            "status": "error",
+            "error": "SUBAGENT_MODEL is not set in .env",
+        },
         "gemini": {"status": "error", "error": "GEMINI_API_KEY is not set in .env"},
     }
     fake.groq.chat.completions.create.assert_not_called()
+
+
+def test_subagent_model_has_a_default(monkeypatch):
+    monkeypatch.delenv("SUBAGENT_MODEL", raising=False)
+    values = make_settings().model_dump(exclude={"subagent_model"})
+    assert Settings(**values).subagent_model == "openai/gpt-oss-20b"
 
 
 def test_search_settings(monkeypatch):

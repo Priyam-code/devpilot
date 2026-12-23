@@ -10,7 +10,13 @@ from openai import OpenAIError
 from pydantic import BaseModel, Field, StringConstraints
 
 from app import approvals
+from app.agents.investigate import (
+    InvestigationFailed,
+    InvestigationResult,
+    investigate,
+)
 from app.agents.triage import IssueUnavailable, TriageFailed, TriageResult, triage
+from app.agents.workspace import BranchUnavailable
 from app.approvals import Action, ActionNotFound, AlreadyDecided, Decision
 from app.db import check_database, init_db
 from app.ingest.ingest import (
@@ -20,7 +26,13 @@ from app.ingest.ingest import (
     RepoBusy,
     ingest_repo,
 )
-from app.llm import LLMError, check_chat, check_embeddings, safe_message
+from app.llm import (
+    LLMError,
+    check_chat,
+    check_embeddings,
+    check_subagent,
+    safe_message,
+)
 from app.retrieval.answer import Answer, RepoNotFound, RepoNotReady, ask
 
 
@@ -59,17 +71,22 @@ class EmbeddingHealth(ProviderHealth):
 
 class LLMHealthResponse(BaseModel):
     groq: ProviderHealth
+    groq_subagent: ProviderHealth
     gemini: EmbeddingHealth
 
 
 # Each request here uses some of the free quota, so don't poll it.
 @app.get("/health/llm", response_model_exclude_none=True)
 def health_llm() -> LLMHealthResponse:
-    """Make one tiny real call to each LLM provider and report the result."""
+    """Make one tiny real call to each model and report the result."""
     chat_error = check_chat()
+    subagent_error = check_subagent()
     vector_size, embed_error = check_embeddings()
     return LLMHealthResponse(
         groq=ProviderHealth(status="error" if chat_error else "ok", error=chat_error),
+        groq_subagent=ProviderHealth(
+            status="error" if subagent_error else "ok", error=subagent_error
+        ),
         gemini=EmbeddingHealth(
             status="error" if embed_error else "ok",
             error=embed_error,
@@ -150,6 +167,32 @@ def triage_issue(request: TriageRequest) -> TriageResponse:
         request.repo, request.issue_number, done.result, done.run_id
     )
     return TriageResponse(done.run_id, done.result, done.steps, actions)
+
+
+class InvestigateRequest(BaseModel):
+    # A repo as owner/name. It can be on GitHub or in /local-repos.
+    repo: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$")]
+    branch: Annotated[
+        str, StringConstraints(pattern=r"^[A-Za-z0-9_][A-Za-z0-9._/-]*$", max_length=200)
+    ]
+    bug_report: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
+    ]
+
+
+# Takes several minutes, because the agents wait when Groq's limit is reached.
+@app.post("/investigate")
+def investigate_bug(request: InvestigateRequest) -> InvestigationResult:
+    """Let a lead agent and its helpers look for the cause of a bug on one branch.
+
+    Returns the report and every step. The suggested fix is not applied.
+    """
+    try:
+        return investigate(request.repo, request.branch, request.bug_report)
+    except BranchUnavailable as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except InvestigationFailed as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 def refuse_other_websites(request: Request) -> None:

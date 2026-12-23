@@ -27,11 +27,19 @@ class GroqChat(ChatOpenAI):
 
 
 def chat_model() -> GroqChat:
+    return _groq_chat("CHAT_MODEL", get_settings().chat_model)
+
+
+def subagent_model() -> GroqChat:
+    return _groq_chat("SUBAGENT_MODEL", get_settings().subagent_model)
+
+
+def _groq_chat(name: str, model: str) -> GroqChat:
     settings = get_settings()
-    if not settings.groq_api_key.get_secret_value() or not settings.chat_model:
-        raise LLMError("GROQ_API_KEY or CHAT_MODEL is not set in .env")
+    if not settings.groq_api_key.get_secret_value() or not model:
+        raise LLMError(f"GROQ_API_KEY or {name} is not set in .env")
     return GroqChat(
-        model=settings.chat_model,
+        model=model,
         api_key=settings.groq_api_key,
         base_url=settings.groq_base_url,
         timeout=REQUEST_TIMEOUT_SECONDS,

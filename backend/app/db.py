@@ -107,6 +107,43 @@ CREATE TABLE IF NOT EXISTS triage_steps (
 
 CREATE INDEX IF NOT EXISTS triage_steps_run_id_idx ON triage_steps (run_id);
 
+-- Vectors of code that is only on a branch, so it is never embedded twice.
+CREATE TABLE IF NOT EXISTS branch_embeddings (
+    model text NOT NULL,
+    content_hash text NOT NULL,
+    embedding vector({EMBED_DIMENSIONS}) NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (model, content_hash)
+);
+
+-- One row per run of the bug investigator. The report stays empty until it's done.
+CREATE TABLE IF NOT EXISTS investigations (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    repo text NOT NULL,
+    branch text NOT NULL,
+    bug_report text NOT NULL,
+    status text NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+    error text,
+    report jsonb,
+    model_calls integer,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Everything the lead and its helpers thought, did and saw, in order of id.
+CREATE TABLE IF NOT EXISTS investigation_steps (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    investigation_id bigint NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    agent text NOT NULL,
+    model_call integer NOT NULL,
+    kind text NOT NULL,
+    tool text,
+    content text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS investigation_steps_investigation_id_idx
+    ON investigation_steps (investigation_id);
+
 -- What the agent wants to do on GitHub. Nothing happens until a person approves.
 CREATE TABLE IF NOT EXISTS proposed_actions (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

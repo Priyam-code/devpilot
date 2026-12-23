@@ -1,7 +1,8 @@
 """Application settings, read from environment variables.
 
 Docker Compose loads .env into the container's environment. A missing key, URL or
-model name raises an error that names it, so none of them is ever hardcoded.
+model name raises an error that names it. Only settings with a default below can
+be left out.
 """
 
 from functools import lru_cache
@@ -22,6 +23,8 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr
     groq_base_url: str
     chat_model: str
+    # A smaller model for the deep agent's helpers. The lead uses chat_model.
+    subagent_model: str = "openai/gpt-oss-20b"
 
     gemini_api_key: SecretStr
     gemini_base_url: str
@@ -33,6 +36,9 @@ class Settings(BaseSettings):
     # Only the approval queue uses these. See github_mcp/write.py for the checks.
     github_write_token: SecretStr = SecretStr("")
     write_allowed_repos: str = ""
+
+    # Where tests run. "sandbox" is the service name in docker-compose.yml.
+    sandbox_url: str = "http://sandbox:9000"
 
     # How /ask finds code, and how many chunks it sends to the chat model.
     search_method: Literal["vector", "hybrid"] = "vector"

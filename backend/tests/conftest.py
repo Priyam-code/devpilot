@@ -1,6 +1,7 @@
 """Fixtures shared by several test files."""
 
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
@@ -14,7 +15,8 @@ from pydantic import SecretStr
 from app import db
 from app.config import get_settings
 
-TEST_DB = "devpilot_test"
+# Set TEST_DB_SUFFIX to run several groups of tests at once, each with its own database.
+TEST_DB = "devpilot_test" + os.environ.get("TEST_DB_SUFFIX", "")
 
 
 @pytest.fixture(scope="session")
@@ -35,7 +37,10 @@ def conn(test_db_url, monkeypatch):
     db.init_db()
     with db.connect() as conn:
         assert conn.info.dbname == TEST_DB
-        conn.execute("TRUNCATE repos, query_embeddings, proposed_actions CASCADE")
+        conn.execute(
+            "TRUNCATE repos, query_embeddings, proposed_actions, "
+            "branch_embeddings, investigations CASCADE"
+        )
         yield conn
 
 

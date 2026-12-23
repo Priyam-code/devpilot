@@ -354,7 +354,7 @@ def tool_message(call: dict, result: ToolResult) -> ToolMessage:
     )
 
 
-def findings(messages: list[AnyMessage]) -> str:
+def findings(messages: list[AnyMessage], ending: str = ANSWER_NOW) -> str:
     """Write up the investigation for the final answer.
 
     It must not look like a list of tool calls. The model would carry on writing
@@ -372,7 +372,7 @@ def findings(messages: list[AnyMessage]) -> str:
             parts.append(f'<found by="{asked}">\n{message.text}\n</found>')
         elif isinstance(message, HumanMessage) and message.content != TRY_AGAIN:
             parts.append(f"<issue>\n{message.text}\n</issue>")
-    return "\n\n".join([*parts, ANSWER_NOW])
+    return "\n\n".join([*parts, ending])
 
 
 def keep_seen(files: list[str], seen: set[str]) -> list[str]:
