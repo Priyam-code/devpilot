@@ -110,7 +110,7 @@ triage -> pending -> approved -> done or failed
 - **A new triage replaces old drafts.** Actions for the same issue that are still pending are rejected.
 - **Everything is logged.** The `audit_log` table records every proposal, decision and result.
 
-There is no login yet. Requests from other websites are refused, but any program on the same computer can approve an action, so don't put this online as it is.
+There is no login. Requests from other websites are refused, but any program on the same computer can approve an action, so never put local mode online. [Demo mode](#demo-mode) turns all of this off.
 
 ### Why the agent has no write tools
 
@@ -396,3 +396,30 @@ With 15 questions, one miss for hit@8 is still fine, but two are not. The result
 **The key** comes from a GitHub secret called `GEMINI_API_KEY`. Only the steps that need it can read it, and it is never printed. Add it under **Settings**, **Secrets and variables**, **Actions**.
 
 A lower score isn't always our fault: the run uses the newest itsdangerous code and Gemini's current model. The log shows which commit was used.
+
+### Demo mode
+
+`DEPLOY_MODE=demo` in `.env` makes the app safer to show to strangers. The default is `local`, which changes nothing.
+
+| Route | In the demo |
+|---|---|
+| `/health`, `/docs` | open |
+| `/ask`, `/triage`, `/usage` | need the key |
+| `/investigate`, `/actions`, `/repos`, `/health/llm` | turned off |
+
+**Why each protection is there**
+
+- **Risky routes are turned off.** Strangers could otherwise run code on the server, write to GitHub in your name, or fill the database with huge repos. `/triage` still works, but proposes no actions.
+- **The write token is dropped at the start**, and the write tools refuse by themselves too. Leaving the token out of the demo server's `.env` is still the safest, because then there is nothing to steal.
+- **The key** (`DEMO_API_KEY`, sent in the `X-API-Key` header) keeps out bots that find the address. Demo mode doesn't start without one. On the `/docs` page, enter it with the **Authorize** button.
+- **The limit per visitor** (10 requests an hour) stops one person from using up everything.
+- **The daily cap** (30 model calls in 24 hours, for everyone together) protects the free quota when the key gets shared. `/ask` counts as 1 and `/triage` as 8, the most it can use. Saved answers don't count here.
+
+If a limit is reached, the visitor reads when to try again. If Groq or Gemini fails, they get a short friendly message, and the details are only in the logs.
+
+**Before you put it online**
+
+- **Check how the host passes on addresses.** Many hosts put a middleman in front of the app. Then all visitors can look like one, and share one limit. The daily cap still works.
+- **Add repos yourself**, with `docker compose exec api python /evals/ingest_repo.py <git url>`.
+- **Leave the Langfuse keys empty**, or tell visitors that their questions are saved there.
+- The caps count requests, not retries. A call that Groq refuses can be tried again up to 2 times by itself.

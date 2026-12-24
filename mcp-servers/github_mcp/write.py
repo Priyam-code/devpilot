@@ -54,7 +54,10 @@ async def post_comment(repo: str, number: int, text: str) -> CommentPosted:
 
 
 def _check_target(repo: str, number: int) -> None:
-    if repo.lower() not in get_write_settings().allowed_repos:
+    settings = get_write_settings()
+    if settings.deploy_mode == "demo":
+        raise ToolError("Writing to GitHub is turned off in demo mode")
+    if repo.lower() not in settings.allowed_repos:
         raise ToolError(f"Writing to {repo} is not allowed. See WRITE_ALLOWED_REPOS")
     if number < 1:
         raise ToolError("The issue number must be 1 or higher")

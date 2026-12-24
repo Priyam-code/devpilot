@@ -4,7 +4,9 @@ Separate from the app's settings, and split in two, so each server only ever loa
 the one token it needs.
 """
 
-from pydantic import SecretStr
+from typing import Literal
+
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,11 +22,19 @@ class GitHubSettings(BaseSettings):
 class GitHubWriteSettings(BaseSettings):
     model_config = SettingsConfigDict(hide_input_in_errors=True)
 
+    # In demo mode nothing may be written, and the token isn't kept.
+    deploy_mode: Literal["local", "demo"] = "local"
     github_write_token: SecretStr = SecretStr("")
     github_api_url: str = "https://api.github.com"
     # Repos that may be written to, as owner/name with commas in between. Empty
     # means none.
     write_allowed_repos: str = ""
+
+    @model_validator(mode="after")
+    def drop_the_token_in_demo_mode(self) -> "GitHubWriteSettings":
+        if self.deploy_mode == "demo":
+            self.github_write_token = SecretStr("")
+        return self
 
     @property
     def allowed_repos(self) -> set[str]:

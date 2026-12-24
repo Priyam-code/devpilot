@@ -5,6 +5,7 @@ model name raises an error that names it. Only settings with a default below can
 be left out.
 """
 
+import os
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -19,6 +20,14 @@ class Settings(BaseSettings):
     # Without this, the error for a missing variable prints the other values,
     # including API keys.
     model_config = SettingsConfigDict(hide_input_in_errors=True)
+
+    # "demo" is for a server that strangers can reach. See demo.py.
+    deploy_mode: Literal["local", "demo"] = "local"
+    # Visitors must send this with every request that can cost something.
+    demo_api_key: SecretStr = SecretStr("")
+    # Requests for each visitor in an hour, and model calls for all of them in 24.
+    demo_hourly_requests: int = Field(default=10, ge=1)
+    demo_daily_calls: int = Field(default=30, ge=1)
 
     # SecretStr shows as ********** if it is ever printed or logged.
     database_url: SecretStr
@@ -66,6 +75,17 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def fill_in_ask_model(self) -> "Settings":
         self.ask_model = self.ask_model or self.chat_model
+        return self
+
+    @model_validator(mode="after")
+    def lock_down_demo_mode(self) -> "Settings":
+        if self.deploy_mode == "demo":
+            if not self.demo_api_key.get_secret_value():
+                raise ValueError("DEMO_API_KEY must be set when DEPLOY_MODE is demo")
+            self.github_write_token = SecretStr("")
+            self.write_allowed_repos = ""
+            # So that no program started by the app gets it either.
+            os.environ.pop("GITHUB_WRITE_TOKEN", None)
         return self
 
 

@@ -9,13 +9,19 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from openai import OpenAIError
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import approvals, tracing, usage
+from app import approvals, demo, tracing, usage
 from app.agents.investigate import (
     InvestigationFailed,
     InvestigationResult,
     investigate,
 )
-from app.agents.triage import IssueUnavailable, TriageFailed, TriageResult, triage
+from app.agents.triage import (
+    MAX_STEPS,
+    IssueUnavailable,
+    TriageFailed,
+    TriageResult,
+    triage,
+)
 from app.agents.workspace import BranchUnavailable
 from app.approvals import Action, ActionNotFound, AlreadyDecided, Decision
 from app.db import check_database, init_db
@@ -86,7 +92,11 @@ class LLMHealthResponse(BaseModel):
 
 
 # Each request here uses some of the free quota, so don't poll it.
-@app.get("/health/llm", response_model_exclude_none=True)
+@app.get(
+    "/health/llm",
+    response_model_exclude_none=True,
+    dependencies=[Depends(demo.turned_off)],
+)
 def health_llm() -> LLMHealthResponse:
     """Make one tiny real call to each model and report the result."""
     chat_error = check_chat()
@@ -105,7 +115,7 @@ def health_llm() -> LLMHealthResponse:
     )
 
 
-@app.get("/usage")
+@app.get("/usage", dependencies=[Depends(demo.require_key)])
 def get_usage() -> usage.Usage:
     """Show the model calls and tokens of the last 24 hours against the limits."""
     return usage.get_usage()
@@ -115,7 +125,7 @@ class RepoRequest(BaseModel):
     git_url: str
 
 
-@app.post("/repos")
+@app.post("/repos", dependencies=[Depends(demo.turned_off)])
 def add_repo(request: RepoRequest) -> IngestResult:
     """Ingest a git repo. The request stays open until ingestion finishes."""
     try:
@@ -136,18 +146,21 @@ class AskRequest(BaseModel):
     ]
 
 
-@app.post("/ask")
-def ask_question(request: AskRequest) -> Answer:
+@app.post("/ask", dependencies=[Depends(demo.require_key)])
+def ask_question(request: AskRequest, http: Request) -> Answer:
     """Answer a question about an ingested repo, with the code it's based on."""
     try:
-        return ask(request.repo_id, request.question)
+        with demo.count_visit(http, 1, (RepoNotFound, RepoNotReady)) as visit:
+            answer = ask(request.repo_id, request.question)
+            if answer.cached:
+                visit.made_no_calls()
+            return answer
     except RepoNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except RepoNotReady as exc:
         raise HTTPException(409, str(exc)) from exc
     except (OpenAIError, LLMError) as exc:
-        detail = f"Answering failed: {safe_message(exc)}"
-        raise HTTPException(502, detail) from exc
+        raise demo.model_error(f"Answering failed: {safe_message(exc)}") from exc
 
 
 class TriageRequest(BaseModel):
@@ -163,14 +176,17 @@ class TriageResponse(TriageResult):
 
 
 # Can take a few minutes, because the agent waits when Groq's limit is reached.
-@app.post("/triage")
-def triage_issue(request: TriageRequest) -> TriageResponse:
+@app.post("/triage", dependencies=[Depends(demo.require_key)])
+def triage_issue(request: TriageRequest, http: Request) -> TriageResponse:
     """Let the agent investigate a GitHub issue, and propose a label and comment.
 
     Nothing is written to GitHub. The proposals wait in GET /actions.
     """
     try:
-        done = triage(request.repo, request.issue_number)
+        # One model call for each step.
+        free_errors = (RepoNotFound, RepoNotReady, IssueUnavailable)
+        with demo.count_visit(http, MAX_STEPS, free_errors):
+            done = triage(request.repo, request.issue_number)
     except RepoNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except RepoNotReady as exc:
@@ -178,9 +194,14 @@ def triage_issue(request: TriageRequest) -> TriageResponse:
     except IssueUnavailable as exc:
         raise HTTPException(400, str(exc)) from exc
     except TriageFailed as exc:
-        raise HTTPException(502, str(exc)) from exc
-    actions = approvals.propose(
-        request.repo, request.issue_number, done.result, done.run_id
+        raise demo.model_error(str(exc)) from exc
+    # In the demo nobody can approve anything, so nothing is proposed.
+    actions = (
+        []
+        if demo.is_on()
+        else approvals.propose(
+            request.repo, request.issue_number, done.result, done.run_id
+        )
     )
     return TriageResponse(done.run_id, done.result, done.steps, actions)
 
@@ -197,7 +218,7 @@ class InvestigateRequest(BaseModel):
 
 
 # Takes several minutes, because the agents wait when Groq's limit is reached.
-@app.post("/investigate")
+@app.post("/investigate", dependencies=[Depends(demo.turned_off)])
 def investigate_bug(request: InvestigateRequest) -> InvestigationResult:
     """Let a lead agent and its helpers look for the cause of a bug on one branch.
 
@@ -225,19 +246,23 @@ def refuse_other_websites(request: Request) -> None:
         raise HTTPException(403, "Only this computer's own pages can use this")
 
 
-@app.get("/actions", dependencies=[Depends(refuse_other_websites)])
+# For all routes about actions, which can end in writing to GitHub.
+ACTION_RULES = [Depends(demo.turned_off), Depends(refuse_other_websites)]
+
+
+@app.get("/actions", dependencies=ACTION_RULES)
 def get_actions(status: approvals.Status | None = None) -> list[Action]:
     """List what the agent proposed. Use status=pending to see what needs you."""
     return approvals.list_actions(status)
 
 
-@app.post("/actions/{action_id}/approve", dependencies=[Depends(refuse_other_websites)])
+@app.post("/actions/{action_id}/approve", dependencies=ACTION_RULES)
 def approve_action(action_id: int) -> Decision:
     """Send one pending action to GitHub. This works only once per action."""
     return _decide(approvals.approve, action_id)
 
 
-@app.post("/actions/{action_id}/reject", dependencies=[Depends(refuse_other_websites)])
+@app.post("/actions/{action_id}/reject", dependencies=ACTION_RULES)
 def reject_action(action_id: int) -> Decision:
     """Close one pending action, so it never runs."""
     return _decide(approvals.reject, action_id)

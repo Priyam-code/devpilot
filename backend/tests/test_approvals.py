@@ -204,7 +204,12 @@ def test_approve_runs_once(client, conn, github, pending):
 
     [server] = github.started
     assert server.args == ["-m", "github_mcp.write_server"]
-    assert set(server.env) == {"GITHUB_WRITE_TOKEN", "WRITE_ALLOWED_REPOS", "PYTHONPATH"}
+    assert set(server.env) == {
+        "GITHUB_WRITE_TOKEN",
+        "WRITE_ALLOWED_REPOS",
+        "DEPLOY_MODE",
+        "PYTHONPATH",
+    }
 
 
 def test_what_you_approve_is_what_is_posted(client, github, pending):

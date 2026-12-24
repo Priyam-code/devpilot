@@ -17,6 +17,9 @@ os.environ |= dict.fromkeys(
     ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL"], ""
 )
 
+# Tests start in local mode, whatever .env says.
+os.environ["DEPLOY_MODE"] = "local"
+
 import psycopg
 import pytest
 from fakes import KEY
@@ -52,7 +55,8 @@ def conn(test_db_url, monkeypatch):
         assert conn.info.dbname == TEST_DB
         conn.execute(
             "TRUNCATE repos, query_embeddings, proposed_actions, "
-            "branch_embeddings, investigations, llm_calls, groq_limits CASCADE"
+            "branch_embeddings, investigations, llm_calls, groq_limits, "
+            "demo_visits CASCADE"
         )
         yield conn
 

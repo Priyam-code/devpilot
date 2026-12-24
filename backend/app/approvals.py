@@ -23,6 +23,7 @@ from mcp.client.stdio import StdioServerParameters
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
+from app import demo
 from app.agents.triage import Triage
 from app.config import get_settings
 from app.db import connect
@@ -198,6 +199,8 @@ def _finish(action_id: int, status: Literal["done", "failed"], message: str) -> 
 
 async def _run_write_tool(action: Action) -> tuple[bool, str]:
     """Start the write server, run one tool, and return if it worked and its reply."""
+    if demo.is_on():
+        return False, demo.TURNED_OFF
     settings = get_settings()
     server = StdioServerParameters(
         command=sys.executable,
@@ -205,6 +208,7 @@ async def _run_write_tool(action: Action) -> tuple[bool, str]:
         env={
             "GITHUB_WRITE_TOKEN": settings.github_write_token.get_secret_value(),
             "WRITE_ALLOWED_REPOS": settings.write_allowed_repos,
+            "DEPLOY_MODE": os.environ.get("DEPLOY_MODE", "local"),
             "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
         },
     )

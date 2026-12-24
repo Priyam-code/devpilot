@@ -185,6 +185,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Requests in demo mode, kept for 24 hours to check the limits. See demo.py.
+CREATE TABLE IF NOT EXISTS demo_visits (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    -- A scrambled internet address
+    visitor text NOT NULL,
+    -- How many model calls the request may make
+    calls integer NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- One row per request to Groq or Gemini, also for retries. See usage.py.
 CREATE TABLE IF NOT EXISTS llm_calls (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
