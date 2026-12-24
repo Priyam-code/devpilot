@@ -827,6 +827,25 @@ def test_lead_starts_with_the_recent_changes(conn, groq, repos):
     assert done.steps[2].agent == "first_commits" and done.steps[2].model_call == 0
 
 
+def test_commits_can_be_hidden(conn, groq, repos):
+    groq.replies = [
+        job("history_checker"), *USUAL[:-1],
+        written(suspect_commit=repos.bug_commit), written(),
+    ]  # fmt: skip
+    done = inv.investigate("ada/demo", "bug", REPORT, 4, show_commits=False)
+    sent = json.dumps(groq.requests[:-1])
+    # Neither the commits nor the helper that reads them.
+    assert repos.bug_commit not in sent and "Update age" not in sent
+    assert "newest commits" not in sent and "git_log" not in sent
+    offered = json.dumps(groq.requests[0]["tools"])
+    assert "code_searcher" in offered and "history_checker" not in offered
+    # Asking for it anyway is an error, and naming a commit is refused.
+    assert "first_commits" not in {s.agent for s in done.steps}
+    assert "history_checker" not in {s.agent for s in done.steps}
+    assert "its changes were not looked at" in text_of(groq.requests[-1])
+    assert done.report.suspect_commit is None and done.report.confidence == "high"
+
+
 def test_suspect_commit_can_come_from_the_first_look(conn, groq, repos):
     groq.replies = [*USUAL[:-1], written(suspect_commit=repos.bug_commit)]
     assert run().report.suspect_commit == repos.bug_commit

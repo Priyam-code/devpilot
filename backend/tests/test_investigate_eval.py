@@ -187,7 +187,37 @@ def test_failing_test(agent, test, same, fails):
 def test_agent_only_gets_the_report_and_its_own_commits(agent):
     agent.side_effect = [report()]
     evals.run_eval("demo", ["bug-3"])
-    agent.assert_called_once_with("ada/demo", "bug-3", "bug-3 is broken.", 4)
+    agent.assert_called_once_with("ada/demo", "bug-3", "bug-3 is broken.", 4, True)
+
+
+def test_no_commits_hides_the_history(agent, capsys):
+    agent.side_effect = [report(commit=None), failure(LLMError("bad answer"))]
+    evals.main(["--dataset", "demo", "--bugs", "bug-1,bug-2", "--no-commits"])
+    assert [call.args[4] for call in agent.call_args_list] == [False, False]
+    [path] = evals.RESULTS_DIR.iterdir()
+    saved = json.loads(path.read_text())
+    assert saved["show_commits"] is False
+    # Not wrong, because it could not be found.
+    assert [r["right_commit"] for r in saved["results"]] == [None, None]
+    assert saved["scores"]["right_commit"] is None
+    assert saved["scores"]["fix_passes_tests"] == 0.5
+    shown = capsys.readouterr().out
+    assert "Commits: hidden" in shown
+    table = [line.split() for line in shown.splitlines()]
+    assert next(row for row in table if row[:1] == ["bug-1"])[7] == "-"
+
+
+def test_resume_does_not_mix_runs_with_and_without_commits(agent):
+    agent.side_effect = [report(), report()]
+    path = evals.run_eval("demo", ["bug-1"])
+    with pytest.raises(evals.EvalError, match="--no-commits"):
+        evals.run_eval("demo", resume=path.name, show_commits=False)
+    # Older results don't have the setting. They were run with commits.
+    old = json.loads(path.read_text())
+    del old["show_commits"]
+    path.write_text(json.dumps(old))
+    evals.run_eval("demo", ["bug-1", "bug-2"], resume=path.name)
+    assert len(json.loads(path.read_text())["results"]) == 2
 
 
 @pytest.mark.parametrize(
@@ -242,7 +272,7 @@ def test_resume_needs_the_same_models(agent, monkeypatch):
     path = evals.run_eval("demo", ["bug-1"])
     other = SimpleNamespace(chat_model="lead", subagent_model="other")
     monkeypatch.setattr(evals, "get_settings", lambda: other)
-    with pytest.raises(evals.EvalError, match="another dataset or model"):
+    with pytest.raises(evals.EvalError, match="another dataset, model"):
         evals.run_eval("demo", resume=path.name)
 
 

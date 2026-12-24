@@ -6,6 +6,9 @@ Each bug takes up to 25 Groq calls, so all 5 can use a day's free quota. Results
 saved after every bug. If the quota runs out, add --resume <results file> to do only
 the bugs that are left.
 
+Add --no-commits to hide the history: the lead isn't shown the newest commits, and
+there is no history_checker. This measures how much the agent finds by itself.
+
 The agent gets the repo, the branch and the bug report. It never gets the rest of
 the dataset line.
 
@@ -89,7 +92,7 @@ def pick(bugs: list[PlantedBug], branches: list[str] | None) -> list[PlantedBug]
     return [by_branch[branch] for branch in dict.fromkeys(branches)]
 
 
-def run_bug(bug: PlantedBug) -> dict:
+def run_bug(bug: PlantedBug, show_commits: bool = True) -> dict:
     """Run the agent on one bug, and compare its report with what we planted.
 
     Raises InvestigationFailed or BranchUnavailable if the run says nothing about
@@ -112,7 +115,8 @@ def run_bug(bug: PlantedBug) -> dict:
         "found_failing_test": False,
         "found_any_failing_test": False,
         "suspect_commit": None,
-        "right_commit": False,
+        # It can't be found if the commits are hidden.
+        "right_commit": False if show_commits else None,
         "confidence": None,
         # Only set if the confidence is high.
         "high_was_right": None,
@@ -123,7 +127,9 @@ def run_bug(bug: PlantedBug) -> dict:
     }
     started = time.monotonic()
     try:
-        done = investigate(bug.repo, bug.branch, bug.report, bug.branch_commits)
+        done = investigate(
+            bug.repo, bug.branch, bug.report, bug.branch_commits, show_commits
+        )
     except InvestigationFailed as exc:
         if isinstance(exc.__cause__, (RateLimitError, APIConnectionError)):
             raise
@@ -139,6 +145,7 @@ def run_bug(bug: PlantedBug) -> dict:
         raise EvalError(f"The sandbox could not test the fix for {bug.branch}")
     place = f"{bug.file}::{bug.function}"
     passes = bool(tested and tested.all_passed)
+    commit = report.suspect_commit
     return result | {
         # The full report and its steps are in the investigations tables.
         "investigation_id": done.investigation_id,
@@ -155,9 +162,9 @@ def run_bug(bug: PlantedBug) -> dict:
         "found_failing_test": _same_test(report.failing_test, bug.failing_test),
         # The report only has a test if it really failed in the sandbox.
         "found_any_failing_test": bool(report.failing_test),
-        "suspect_commit": report.suspect_commit,
-        "right_commit": bool(
-            report.suspect_commit and bug.bug_commit.startswith(report.suspect_commit)
+        "suspect_commit": commit,
+        "right_commit": (
+            bool(commit and bug.bug_commit.startswith(commit)) if show_commits else None
         ),
         "confidence": report.confidence,
         "high_was_right": passes if report.confidence == "high" else None,
@@ -184,7 +191,15 @@ SCORES = (
 )
 
 
+YES_NO = {True: "yes", False: "no", None: "-"}
+
+
 def score(results: list[dict]) -> dict:
+    def share(key: str) -> float | None:
+        if all(r[key] is None for r in results):
+            return None
+        return round(sum(bool(r[key]) for r in results) / len(results), 3)
+
     def average(numbers: list[float]) -> float | None:
         numbers = [number for number in numbers if number is not None]
         return round(sum(numbers) / len(numbers), 2) if numbers else None
@@ -196,8 +211,7 @@ def score(results: list[dict]) -> dict:
     return {
         "bugs": len(results),
         **{
-            key: round(sum(r[key] for r in results) / len(results), 3)
-            for key, _, _ in SCORES
+            key: share(key) for key, _, _ in SCORES
         },
         "confidence": {
             level: sum(r["confidence"] == level for r in results)
@@ -233,7 +247,8 @@ def score(results: list[dict]) -> dict:
 
 def print_report(run: dict) -> None:
     results, scores = run["results"], run["scores"]
-    print(f"\n{run['dataset']}, lead: {run['model']}, helpers: {run['subagent_model']}\n")
+    print(f"\n{run['dataset']}, lead: {run['model']}, helpers: {run['subagent_model']}")
+    print(f"Commits: {'shown' if run.get('show_commits', True) else 'hidden'}\n")
 
     rows = [["bug", *(short for _, _, short in SCORES), "confidence", "calls", "time"]]
     for r in results:
@@ -243,7 +258,7 @@ def print_report(run: dict) -> None:
         rows.append(
             [
                 r["branch"],
-                *("yes" if r[key] else "no" for key, _, _ in SCORES),
+                *(YES_NO[r[key]] for key, _, _ in SCORES),
                 confidence,
                 str(r["model_calls"] or "-"),
                 _minutes(r["seconds"]),
@@ -253,7 +268,10 @@ def print_report(run: dict) -> None:
     rows.append(
         [
             "all",
-            *(f"{sum(r[key] for r in results)}/{count}" for key, _, _ in SCORES),
+            *(
+                "-" if scores[key] is None else f"{sum(r[key] for r in results)}/{count}"
+                for key, _, _ in SCORES
+            ),
             f"{scores['confidence']['high']} high",
             f"{scores['average_calls'] or '-'}",
             _minutes(scores["average_seconds"]),
@@ -268,7 +286,7 @@ def print_report(run: dict) -> None:
 
     print(f"\n{'score':<26}share of {count} bugs")
     for key, name, _ in SCORES:
-        print(f"{name:<26}{scores[key]:.3f}")
+        print(f"{name:<26}{'-' if scores[key] is None else f'{scores[key]:.3f}'}")
     high = scores["confidence"]["high"]
     print(
         f"\nHigh confidence: {high} of {count}. The fix passes the tests in "
@@ -302,7 +320,10 @@ def _minutes(seconds: float | None) -> str:
 
 
 def run_eval(
-    dataset: str, branches: list[str] | None = None, resume: str | None = None
+    dataset: str,
+    branches: list[str] | None = None,
+    resume: str | None = None,
+    show_commits: bool = True,
 ) -> Path:
     """Run the agent on each bug, and return the path of the saved results."""
     bugs = pick(load_dataset(DATASETS_DIR / f"{dataset}.jsonl"), branches)
@@ -311,6 +332,7 @@ def run_eval(
         "dataset": dataset,
         "model": settings.chat_model,
         "subagent_model": settings.subagent_model,
+        "show_commits": show_commits,
     }
     now = datetime.now(timezone.utc)
     path = RESULTS_DIR / f"{now:%Y-%m-%d_%H%M%S}_investigate.json"
@@ -324,9 +346,10 @@ def run_eval(
         path = RESULTS_DIR / Path(resume).name
         if not path.exists():
             raise EvalError(f"There are no results at {path}")
-        run = json.loads(path.read_text("utf-8"))
-        if any(run.get(key) != value for key, value in used.items()):
-            raise EvalError(f"{path.name} used another dataset or model")
+        # The first results were saved before this setting existed.
+        run = {"show_commits": True} | json.loads(path.read_text("utf-8"))
+        if any(run[key] != value for key, value in used.items()):
+            raise EvalError(f"{path.name} used another dataset, model or --no-commits")
 
     done = {result["branch"] for result in run["results"]}
     RESULTS_DIR.mkdir(exist_ok=True)
@@ -335,9 +358,11 @@ def run_eval(
             continue
         print(f"Running {bug.branch}...", flush=True)
         try:
-            result = run_bug(bug)
+            result = run_bug(bug, show_commits)
         except (InvestigationFailed, BranchUnavailable, EvalError) as exc:
             saved = f"--resume {path.name}" if run["results"] else "the same command"
+            if run["results"] and not show_commits:
+                saved += " --no-commits"
             raise EvalError(
                 f"Stopped at {bug.branch}: {safe_message(exc)}\nContinue later with {saved}"
             ) from exc
@@ -357,9 +382,14 @@ def main(args: list[str] | None = None) -> None:
         "--bugs", type=lambda text: text.split(","), help="only these, for example bug-2,bug-3"
     )
     parser.add_argument("--resume", help="a results file to add the missing bugs to")
+    parser.add_argument(
+        "--no-commits", action="store_true", help="hide the git history from the agent"
+    )
     options = parser.parse_args(args)
     try:
-        run_eval(options.dataset, options.bugs, options.resume)
+        run_eval(
+            options.dataset, options.bugs, options.resume, not options.no_commits
+        )
     except EvalError as exc:
         sys.exit(f"Error: {exc}")
 
