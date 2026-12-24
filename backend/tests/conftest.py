@@ -7,6 +7,7 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 # Turns tracing off for every test, even if .env has real keys. This has to come
 # before anything reads the settings.
@@ -21,8 +22,9 @@ from pgvector import Vector
 from psycopg.conninfo import make_conninfo
 from pydantic import SecretStr
 
-from app import db, tracing
+from app import db, llm, tracing, usage
 from app.config import get_settings
+from app.retrieval import answer, search
 
 # Set TEST_DB_SUFFIX to run several groups of tests at once, each with its own database.
 TEST_DB = "devpilot_test" + os.environ.get("TEST_DB_SUFFIX", "")
@@ -48,9 +50,16 @@ def conn(test_db_url, monkeypatch):
         assert conn.info.dbname == TEST_DB
         conn.execute(
             "TRUNCATE repos, query_embeddings, proposed_actions, "
-            "branch_embeddings, investigations CASCADE"
+            "branch_embeddings, investigations, llm_calls, groq_limits CASCADE"
         )
         yield conn
+
+
+@pytest.fixture(autouse=True)
+def keep_out_of_the_real_usage_table(request, monkeypatch):
+    """Only tests that use the test database may record their fake model calls."""
+    if "conn" not in request.fixturenames:
+        monkeypatch.setattr(usage, "_record", lambda *args: None)
 
 
 def vector(closeness):
@@ -81,7 +90,7 @@ def add_repo(conn):
 @pytest.fixture
 def groq():
     """Sends the scripted replies in order, repeating the last one."""
-    fake = SimpleNamespace(replies=[], requests=[])
+    fake = SimpleNamespace(replies=[], requests=[], headers={})
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -94,6 +103,8 @@ def groq():
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
             self.send_header("retry-after", "0.01")
+            for name, value in fake.headers.items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 
@@ -107,6 +118,29 @@ def groq():
     yield fake
     server.shutdown()
     server.server_close()
+
+
+@pytest.fixture
+def models(monkeypatch, groq):
+    """The groq server also plays the part of Gemini."""
+    fake = SimpleNamespace(
+        groq_api_key=SecretStr(KEY),
+        groq_base_url=groq.url,
+        chat_model="lead-model",
+        gemini_api_key=SecretStr("fake-gemini-key"),
+        gemini_base_url=groq.url,
+        embed_model="embed-model",
+        search_method="vector",
+        top_k=5,
+    )
+    for module in (llm, answer, search):
+        monkeypatch.setattr(module, "get_settings", lambda: fake)
+    monkeypatch.setattr(llm.time, "sleep", MagicMock())
+    llm._groq_client.cache_clear()
+    llm._gemini_client.cache_clear()
+    yield groq
+    llm._groq_client.cache_clear()
+    llm._gemini_client.cache_clear()
 
 
 class FakeLangfuse:

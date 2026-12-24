@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from openai import OpenAIError
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import approvals, tracing
+from app import approvals, tracing, usage
 from app.agents.investigate import (
     InvestigationFailed,
     InvestigationResult,
@@ -44,7 +44,16 @@ async def lifespan(app: FastAPI):
     tracing.flush()
 
 
-app = FastAPI(title="DevPilot", lifespan=lifespan)
+async def note_endpoint(request: Request) -> None:
+    """Remember the route, so usage.py can count model calls per endpoint."""
+    usage.endpoint.set(request.scope["route"].path)
+
+
+# FastAPI runs a dependency before the route. This one runs before every route. It
+# must be "async def": a plain "def" would run in another thread and be forgotten.
+app = FastAPI(
+    title="DevPilot", lifespan=lifespan, dependencies=[Depends(note_endpoint)]
+)
 
 
 class HealthResponse(BaseModel):
@@ -94,6 +103,12 @@ def health_llm() -> LLMHealthResponse:
             vector_size=vector_size,
         ),
     )
+
+
+@app.get("/usage")
+def get_usage() -> usage.Usage:
+    """Show the model calls and tokens of the last 24 hours against the limits."""
+    return usage.get_usage()
 
 
 class RepoRequest(BaseModel):

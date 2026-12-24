@@ -14,8 +14,8 @@ from typing import TypeVar
 from openai import OpenAI, OpenAIError, RateLimitError
 from openai.types.chat import ChatCompletionMessageParam
 
-from app import tracing
-from app.config import get_settings
+from app import tracing, usage
+from app.config import EMBED_DIMENSIONS, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,6 @@ REQUEST_TIMEOUT_SECONDS = 60
 HEALTH_TIMEOUT_SECONDS = 20
 
 EMBED_BATCH_SIZE = 50
-EMBED_DIMENSIONS = 768
 
 EMBED_MAX_TRIES = 5
 FIRST_RETRY_DELAY_SECONDS = 4
@@ -50,6 +49,7 @@ def _groq_client() -> OpenAI:
         api_key=_require("GROQ_API_KEY", settings.groq_api_key.get_secret_value()),
         base_url=settings.groq_base_url,
         timeout=REQUEST_TIMEOUT_SECONDS,
+        http_client=usage.http_client("groq"),
     )
 
 
@@ -60,6 +60,7 @@ def _gemini_client() -> OpenAI:
         api_key=_require("GEMINI_API_KEY", settings.gemini_api_key.get_secret_value()),
         base_url=settings.gemini_base_url,
         timeout=REQUEST_TIMEOUT_SECONDS,
+        http_client=usage.http_client("gemini"),
         # _retry_on_429 handles retries. Leaving the SDK's on would multiply them.
         max_retries=0,
     )

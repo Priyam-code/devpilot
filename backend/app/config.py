@@ -6,10 +6,13 @@ be left out.
 """
 
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import BeforeValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The length of every vector. The database columns have the same size.
+EMBED_DIMENSIONS = 768
 
 
 class Settings(BaseSettings):
@@ -41,6 +44,15 @@ class Settings(BaseSettings):
     langfuse_public_key: SecretStr = SecretStr("")
     langfuse_secret_key: SecretStr = SecretStr("")
     langfuse_base_url: str = ""
+
+    # The free limits for 24 hours, for each Groq model. See usage.py.
+    groq_daily_calls: int = Field(default=100, ge=1)
+    groq_daily_tokens: int = Field(default=200_000, ge=1)
+    # Empty means unknown. Then there is no percentage and no warning.
+    gemini_daily_calls: Annotated[
+        Annotated[int, Field(ge=1)] | None,
+        BeforeValidator(lambda value: value or None),
+    ] = None
 
     # Where tests run. "sandbox" is the service name in docker-compose.yml.
     sandbox_url: str = "http://sandbox:9000"

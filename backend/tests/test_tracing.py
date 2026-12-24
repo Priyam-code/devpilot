@@ -5,45 +5,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from fakes import KEY, error, says
+from fakes import KEY, VECTOR, error, says
 from fastapi.testclient import TestClient
 from openai import RateLimitError
 from pydantic import SecretStr
 
 from app import llm, tracing
 from app.main import app
-from app.retrieval import answer, search
-
-VECTOR = 200, {
-    "object": "list",
-    "model": "embed-model",
-    "data": [{"object": "embedding", "index": 0, "embedding": [1.0] + [0.0] * 767}],
-    "usage": {"prompt_tokens": 7, "total_tokens": 7},
-}
-
-
-@pytest.fixture
-def models(monkeypatch, groq):
-    """The groq server also plays the part of Gemini."""
-    fake = SimpleNamespace(
-        groq_api_key=SecretStr(KEY),
-        groq_base_url=groq.url,
-        chat_model="lead-model",
-        gemini_api_key=SecretStr("fake-gemini-key"),
-        gemini_base_url=groq.url,
-        embed_model="embed-model",
-        search_method="vector",
-        top_k=5,
-    )
-    for module in (llm, answer, search):
-        monkeypatch.setattr(module, "get_settings", lambda: fake)
-    monkeypatch.setattr(llm.time, "sleep", MagicMock())
-    llm._groq_client.cache_clear()
-    llm._gemini_client.cache_clear()
-    yield groq
-    llm._groq_client.cache_clear()
-    llm._gemini_client.cache_clear()
-
 
 # turned off
 

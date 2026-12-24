@@ -5,8 +5,7 @@ import logging
 import psycopg
 from pgvector.psycopg import register_vector
 
-from app.config import get_settings
-from app.llm import EMBED_DIMENSIONS
+from app.config import EMBED_DIMENSIONS, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +165,34 @@ CREATE TABLE IF NOT EXISTS audit_log (
         CHECK (event IN ('proposed', 'approved', 'rejected', 'done', 'failed')),
     details text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- One row per request to Groq or Gemini, also for retries. See usage.py.
+CREATE TABLE IF NOT EXISTS llm_calls (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    provider text NOT NULL CHECK (provider IN ('groq', 'gemini')),
+    model text NOT NULL,
+    endpoint text NOT NULL,
+    -- 200 means it worked and 429 means too many requests. Empty means no answer.
+    status integer,
+    tokens integer,
+    seconds double precision NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS llm_calls_created_at_idx ON llm_calls (created_at);
+
+-- What Groq said about its limits in the latest call to each model. Its limit for
+-- calls is per day, but its limit for tokens is per minute.
+CREATE TABLE IF NOT EXISTS groq_limits (
+    model text PRIMARY KEY,
+    calls_limit integer NOT NULL,
+    calls_left integer NOT NULL,
+    calls_reset_at timestamptz,
+    minute_tokens_limit integer,
+    minute_tokens_left integer,
+    minute_tokens_reset_at timestamptz,
+    as_of timestamptz NOT NULL
 );
 """
 

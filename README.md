@@ -246,3 +246,21 @@ A **trace** is the story of one request. A **span** is one step in it, with a st
 - **The time of a model call includes waiting** for the free rate limits. Retries that worked are not shown separately.
 - **Embedding calls have no token counts**, because Gemini didn't send any when we tried it.
 - **Tests never send anything**, even if `.env` has real keys. They use a fake Langfuse.
+
+## Phase 6: usage against the free limits
+
+`GET /usage` shows how much of the free limits was used in the last 24 hours. It only reads our own database, so it costs nothing to call:
+
+- **For each model:** calls and tokens against the limits, calls refused with a 429, other errors, and Groq's own numbers.
+- **For each endpoint:** the average time of one model call. Waiting between retries isn't included, and evals show up as `script`.
+
+Every request to Groq and Gemini is counted where it leaves the app, so retries that the `openai` package does by itself are counted too. Only numbers and names are saved, never questions, code or keys.
+
+**Two counts for Groq calls.** Groq sends its own numbers with its answers. `/usage` shows them under `groq_says`, with the time they arrived (`as_of`). They can be higher than ours, because they include calls made outside DevPilot with the same account.
+
+**The warning.** If a model is above 90% of its daily calls or tokens, the app logs a warning after the call, and `/usage` shows it. Nothing is blocked.
+
+- For **calls**, Groq's numbers win. After their reset time they are out of date, so our own count is used until the next call.
+- For **tokens per day**, there is only our own count. The token numbers that Groq sends are per minute.
+
+The limits are in `.env`: `GROQ_DAILY_CALLS` (100), `GROQ_DAILY_TOKENS` (200,000) and `GEMINI_DAILY_CALLS` (empty means unknown).

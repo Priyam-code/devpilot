@@ -4,7 +4,7 @@ from langchain_core.messages import convert_to_openai_messages
 from langchain_core.outputs import ChatResult
 from langchain_openai import ChatOpenAI
 
-from app import tracing
+from app import tracing, usage
 from app.config import get_settings
 from app.llm import REQUEST_TIMEOUT_SECONDS, LLMError
 
@@ -65,5 +65,6 @@ def _groq_chat(name: str, model: str) -> GroqChat:
         base_url=settings.groq_base_url,
         timeout=REQUEST_TIMEOUT_SECONDS,
         max_retries=MAX_RETRIES,
+        http_client=usage.http_client("groq"),
         use_responses_api=False,
     )

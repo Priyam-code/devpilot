@@ -4,6 +4,14 @@ import json
 
 KEY = "fake-groq-key"
 
+# A reply from the embedding model
+VECTOR = 200, {
+    "object": "list",
+    "model": "embed-model",
+    "data": [{"object": "embedding", "index": 0, "embedding": [1.0] + [0.0] * 767}],
+    "usage": {"prompt_tokens": 7, "total_tokens": 7},
+}
+
 
 def says(content=None, reasoning=None, calls=()):
     """A reply from the chat model. calls is a list of (tool, arguments)."""
