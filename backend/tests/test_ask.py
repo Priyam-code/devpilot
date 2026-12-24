@@ -44,7 +44,7 @@ def repo_id(add_repo):
 @pytest.fixture(autouse=True)
 def settings(monkeypatch):
     """The default search settings, whatever this computer's .env says."""
-    fake = SimpleNamespace(search_method="vector", top_k=10)
+    fake = SimpleNamespace(search_method="vector", top_k=10, chat_model="chat-model")
     monkeypatch.setattr(answer, "get_settings", lambda: fake)
     return fake
 
@@ -107,6 +107,7 @@ def test_ask_returns_the_answer_and_sources(repo_id):
                 "cited": False,
             },
         ],
+        "cached": False,
     }
 
 
@@ -159,6 +160,7 @@ def test_repo_without_chunks_is_not_sent_to_the_chat_model(add_repo, chat):
     assert response.json() == {
         "answer": "I couldn't find this in the code",
         "sources": [],
+        "cached": False,
     }
     chat.assert_not_called()
 

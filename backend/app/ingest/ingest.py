@@ -13,6 +13,7 @@ from pgvector import Vector
 from app import llm
 from app.db import connect
 from app.ingest.chunker import Chunk, chunk_file
+from app.retrieval import cache
 
 REPOS_DIR = Path("/data/repos")
 SKIP_DIRS = {"tests", "venv", ".venv", ".git"}
@@ -94,6 +95,8 @@ def _ingest(conn: psycopg.Connection, repo_id: int, git_url: str) -> IngestResul
     with conn.transaction():
         conn.execute("DELETE FROM code_chunks WHERE repo_id = %s", [repo_id])
         _insert_chunks(conn, repo_id, chunks, embeddings)
+        conn.execute("UPDATE repos SET version = version + 1 WHERE id = %s", [repo_id])
+        cache.clear(conn, repo_id)
         _set_status(conn, repo_id, "ready")
 
     return IngestResult(

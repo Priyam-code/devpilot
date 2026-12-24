@@ -3,9 +3,10 @@
 import re
 from dataclasses import asdict, dataclass, replace
 
-from app import llm, tracing
+from app import llm, tracing, usage
 from app.config import get_settings
 from app.db import connect
+from app.retrieval import cache
 from app.retrieval.search import SearchResult, hybrid_search, vector_search
 
 NOT_FOUND = "I couldn't find this in the code"
@@ -50,14 +51,33 @@ class Source(SearchResult):
 class Answer:
     answer: str
     sources: list[Source]
+    # True if this is a saved answer from the last 24 hours.
+    cached: bool = False
 
 
 def ask(repo_id: int, question: str) -> Answer:
     """Answer a question about an ingested repo."""
-    repo = _check_repo_is_ready(repo_id)
+    repo, version = _check_repo_is_ready(repo_id)
+    settings = get_settings()
+    key = cache.CacheKey(
+        repo_id,
+        version,
+        question,
+        settings.search_method,
+        settings.top_k,
+        settings.chat_model,
+    )
     with tracing.trace("/ask", repo, ["chat_model"], input=question) as step:
-        result = _ask(repo_id, question)
-        step.update(output=result.answer)
+        if saved := cache.load(key):
+            sources = [Source(**source) for source in saved["sources"]]
+            result = Answer(saved["answer"], sources, cached=True)
+            usage.record_cache_hit(settings.chat_model)
+        else:
+            result = _ask(repo_id, question)
+            # Without sources the chat model wasn't called, so nothing is saved.
+            if result.sources:
+                cache.save(key, asdict(result))
+        step.update(output=result.answer, metadata={"cached": result.cached})
     return result
 
 
@@ -128,14 +148,14 @@ def is_cited(chunk: SearchResult, answer: str) -> bool:
     return bool(re.search(rf"(?<![\w./-]){re.escape(chunk.label)}(?!\d)", answer))
 
 
-def _check_repo_is_ready(repo_id: int) -> str:
-    """Return the repo as owner/name, or raise an error if it can't be used."""
+def _check_repo_is_ready(repo_id: int) -> tuple[str, int]:
+    """Return the repo as owner/name and its version, or raise an error."""
     with connect() as conn:
         row = conn.execute(
-            "SELECT status, git_url FROM repos WHERE id = %s", [repo_id]
+            "SELECT status, git_url, version FROM repos WHERE id = %s", [repo_id]
         ).fetchone()
     if row is None:
         raise RepoNotFound(f"There is no repo with id {repo_id}")
     if row[0] != "ready":
         raise RepoNotReady(f"This repo isn't ready. Its status is: {row[0]}")
-    return row[1].removeprefix("https://github.com/")
+    return row[1].removeprefix("https://github.com/"), row[2]

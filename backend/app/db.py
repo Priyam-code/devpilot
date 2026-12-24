@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS repos (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Goes up each time the repo is ingested, so old answers can be recognised.
+ALTER TABLE repos ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS code_chunks (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     repo_id bigint NOT NULL REFERENCES repos (id) ON DELETE CASCADE,
@@ -76,6 +79,21 @@ CREATE TABLE IF NOT EXISTS query_embeddings (
     embedding vector({EMBED_DIMENSIONS}) NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (model, question_hash)
+);
+
+-- Answers of /ask, reused for 24 hours. See retrieval/cache.py.
+CREATE TABLE IF NOT EXISTS answer_cache (
+    repo_id bigint NOT NULL REFERENCES repos (id) ON DELETE CASCADE,
+    question_hash text NOT NULL,
+    search_method text NOT NULL,
+    top_k integer NOT NULL,
+    model text NOT NULL,
+    repo_version integer NOT NULL,
+    question text NOT NULL,
+    -- The answer and its sources
+    answer jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (repo_id, question_hash, search_method, top_k, model)
 );
 
 -- One row per run of the triage agent. The answer columns stay empty until the
@@ -179,6 +197,10 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     tokens integer,
     seconds double precision NOT NULL
 );
+
+-- True for a call that was not made, because /ask had the answer in its cache.
+-- Such a row has no status and no tokens.
+ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS cached boolean NOT NULL DEFAULT false;
 
 CREATE INDEX IF NOT EXISTS llm_calls_created_at_idx ON llm_calls (created_at);
 

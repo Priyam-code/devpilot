@@ -264,3 +264,18 @@ Every request to Groq and Gemini is counted where it leaves the app, so retries 
 - For **tokens per day**, there is only our own count. The token numbers that Groq sends are per minute.
 
 The limits are in `.env`: `GROQ_DAILY_CALLS` (100), `GROQ_DAILY_TOKENS` (200,000) and `GEMINI_DAILY_CALLS` (empty means unknown).
+
+## Phase 6: saved answers
+
+`/ask` keeps each answer in Postgres for 24 hours. If the same question comes again, the saved answer is returned at once, with `"cached": true` and without any model calls.
+
+An answer is only reused if all of these are the same: the repo, the question, `SEARCH_METHOD`, `TOP_K` and `CHAT_MODEL`. The question must be the same text, so "What is load?" and "what is load" are two questions.
+
+- **Adding a repo again clears its answers**, so they never describe old code. If a question was still running at that moment, its answer isn't reused either.
+- **`/usage` shows `saved_by_cache`** for the chat model: one call for each reused answer. These don't count towards the limits or the average times.
+- **Errors aren't saved**, so a failed question can be asked again.
+- **After changing the prompt in `answer.py`**, old answers can still appear for up to 24 hours. To clear them:
+
+```
+docker compose exec db psql -U devpilot -d devpilot -c "TRUNCATE answer_cache"
+```

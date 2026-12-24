@@ -66,6 +66,8 @@ class ModelUsage:
     tokens: Count
     refused_429: int
     other_errors: int
+    # Calls that weren't needed, because /ask had the answer in its cache.
+    saved_by_cache: int
     groq_says: GroqSays | None
     warning: str | None
 
@@ -140,6 +142,22 @@ def _record(
         logger.warning("Could not record a model call: %s", type(exc).__name__)
 
 
+def record_cache_hit(model: str) -> None:
+    """Note that a saved answer made one call to the chat model unnecessary.
+
+    There is no embedding call to count: the question's vector was saved as well.
+    """
+    try:
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO llm_calls (provider, model, endpoint, seconds, cached) "
+                "VALUES ('groq', %s, %s, 0, true)",
+                [model, endpoint.get()],
+            )
+    except Exception as exc:
+        logger.warning("Could not record a cache hit: %s", type(exc).__name__)
+
+
 def _save_headers(conn: Connection, model: str, headers: httpx2.Headers) -> None:
     """Keep Groq's newest numbers for this model, if it sent them."""
 
@@ -208,24 +226,27 @@ def _models(conn: Connection) -> list[ModelUsage]:
         SELECT
             model,
             provider,
-            count(*) FILTER (WHERE status IS DISTINCT FROM 429),
+            count(*) FILTER (WHERE NOT cached AND status IS DISTINCT FROM 429),
             coalesce(sum(tokens), 0),
             count(*) FILTER (WHERE status = 429),
-            count(*) FILTER (WHERE status IS NULL OR status NOT IN (200, 429))
+            count(*) FILTER (
+                WHERE NOT cached AND (status IS NULL OR status NOT IN (200, 429))
+            ),
+            count(*) FILTER (WHERE cached)
         FROM llm_calls
         WHERE created_at > now() - interval '24 hours'
         GROUP BY model, provider ORDER BY model
         """
     ).fetchall()
     counts = {
-        settings.chat_model: ("groq", 0, 0, 0, 0),
-        settings.subagent_model: ("groq", 0, 0, 0, 0),
-        settings.embed_model: ("gemini", 0, 0, 0, 0),
+        settings.chat_model: ("groq", 0, 0, 0, 0, 0),
+        settings.subagent_model: ("groq", 0, 0, 0, 0, 0),
+        settings.embed_model: ("gemini", 0, 0, 0, 0, 0),
     } | {model: tuple(rest) for model, *rest in rows}
     groq = {row[0]: row[1:] for row in conn.execute("SELECT * FROM groq_limits")}
 
     models = []
-    for model, (provider, used, tokens, refused, errors) in counts.items():
+    for model, (provider, used, tokens, refused, errors, saved) in counts.items():
         is_groq = provider == "groq"
         calls_limit = settings.groq_daily_calls if is_groq else settings.gemini_daily_calls
         calls = _count(used, calls_limit)
@@ -233,7 +254,9 @@ def _models(conn: Connection) -> list[ModelUsage]:
         says = _groq_says(groq[model]) if is_groq and model in groq else None
         warning = _warning(model, calls, day_tokens, says)
         models.append(
-            ModelUsage(model, provider, calls, day_tokens, refused, errors, says, warning)
+            ModelUsage(
+                model, provider, calls, day_tokens, refused, errors, saved, says, warning
+            )
         )
     return models
 
