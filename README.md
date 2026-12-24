@@ -215,9 +215,21 @@ docker compose exec api python /evals/run_investigate_eval.py --bugs bug-2,bug-3
 
 Add `--no-commits` to hide the git history. The bug branches are not on GitHub yet, so this needs the local `devpilot-playground` folder next to this one.
 
-## Phase 6: tracing with Langfuse
+## Phase 6: tracing, usage, cache and model choice
 
-A **trace** is the story of one request. A **span** is one step in it, with a start, an end and a result. Together they show where the time and tokens went:
+This phase is about seeing what the app does, staying inside the free limits, and choosing a model with numbers instead of a guess.
+
+### Tracing with Langfuse
+
+A **trace** is the story of one request. A **span** is one step in it, with a start, an end and a result. Together they show where the time and tokens went.
+
+This is one real `/ask` question:
+
+![A Langfuse trace of one /ask request: embed took 0.58s, and chat took 1.48s and 2,771 tokens](docs/images/langfuse-trace.png)
+
+The whole request took 2.18s. `search` took 0.69s (its row is hidden behind the date in the picture), and most of that was `embed`, which turns the question into numbers. `chat` wrote the answer in 1.48s, about two thirds of the time.
+
+The agents have more steps. An investigation looks like this:
 
 ```
 /investigate
@@ -247,35 +259,86 @@ A **trace** is the story of one request. A **span** is one step in it, with a st
 - **Embedding calls have no token counts**, because Gemini didn't send any when we tried it.
 - **Tests never send anything**, even if `.env` has real keys. They use a fake Langfuse.
 
-## Phase 6: usage against the free limits
+### Usage against the free limits
 
 `GET /usage` shows how much of the free limits was used in the last 24 hours. It only reads our own database, so it costs nothing to call:
 
 - **For each model:** calls and tokens against the limits, calls refused with a 429, other errors, and Groq's own numbers.
-- **For each endpoint:** the average time of one model call. Waiting between retries isn't included, and evals show up as `script`.
+- **For each endpoint:** the average time of one model call. Waiting between retries isn't included. The answer eval shows up as `answer_eval`, and other evals as `script`.
 
 Every request to Groq and Gemini is counted where it leaves the app, so retries that the `openai` package does by itself are counted too. Only numbers and names are saved, never questions, code or keys.
 
-**Two counts for Groq calls.** Groq sends its own numbers with its answers. `/usage` shows them under `groq_says`, with the time they arrived (`as_of`). They can be higher than ours, because they include calls made outside DevPilot with the same account.
+**Two counts for Groq calls.** Groq sends its own numbers in the headers of its answers. We save the newest ones for each model, and `/usage` shows them under `groq_says`, with the time they arrived (`as_of`):
+
+| Groq's header | What it tells us |
+|---|---|
+| `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests` | The calls allowed **per day**, and how many are left |
+| `x-ratelimit-reset-requests` | When all calls are back |
+| `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens` | The tokens allowed **per minute**, and how many are left |
+| `x-ratelimit-reset-tokens` | When all tokens for the minute are back |
+
+Groq's count can be higher than ours, because it includes calls that we didn't record. On the first real question we had counted 1 call and Groq 30: our counting had only just started, and Groq most likely still remembered the evals from earlier that day.
 
 **The warning.** If a model is above 90% of its daily calls or tokens, the app logs a warning after the call, and `/usage` shows it. Nothing is blocked.
 
 - For **calls**, Groq's numbers win. After their reset time they are out of date, so our own count is used until the next call.
 - For **tokens per day**, there is only our own count. The token numbers that Groq sends are per minute.
 
+"Today" means the last 24 hours, because Groq gives calls back one by one and not all at midnight.
+
 The limits are in `.env`: `GROQ_DAILY_CALLS` (100), `GROQ_DAILY_TOKENS` (200,000) and `GEMINI_DAILY_CALLS` (empty means unknown).
 
-## Phase 6: saved answers
+### Saved answers
 
 `/ask` keeps each answer in Postgres for 24 hours. If the same question comes again, the saved answer is returned at once, with `"cached": true` and without any model calls.
 
-An answer is only reused if all of these are the same: the repo, the question, `SEARCH_METHOD`, `TOP_K` and `CHAT_MODEL`. The question must be the same text, so "What is load?" and "what is load" are two questions.
+**How many calls it saved:** in the automated test, asking the same question 4 times needed 1 chat call and saved 3. That test uses a fake model. No real question has been repeated yet, so there is no real number. `/usage` counts it as `saved_by_cache`.
+
+An answer is only reused if all of these are the same: the repo, the question, `SEARCH_METHOD`, `TOP_K` and the model. The question must be the same text, so "What is load?" and "what is load" are two questions.
 
 - **Adding a repo again clears its answers**, so they never describe old code. If a question was still running at that moment, its answer isn't reused either.
-- **`/usage` shows `saved_by_cache`** for the chat model: one call for each reused answer. These don't count towards the limits or the average times.
+- **Each reused answer saves one chat call.** It saves no embedding call, because the question's vector was already kept. Reused answers don't count towards the limits or the average times.
 - **Errors aren't saved**, so a failed question can be asked again.
 - **After changing the prompt in `answer.py`**, old answers can still appear for up to 24 hours. To clear them:
 
 ```
 docker compose exec db psql -U devpilot -d devpilot -c "TRUNCATE answer_cache"
 ```
+
+### Which model for /ask?
+
+`ASK_MODEL` in `.env` sets the model for `/ask`. If it's empty, `/ask` uses `CHAT_MODEL`, like the agents.
+
+We asked two models the same 10 questions from the Phase 2 test set, without using saved answers:
+
+| | `openai/gpt-oss-120b` | `openai/gpt-oss-20b` |
+|---|---|---|
+| Cited the expected file | 9 of 10 | 8 of 10 |
+| Mentioned the key facts | all | all |
+| Everything right | 9 of 10 | 8 of 10 |
+| Tokens per question (average) | 3,306 | 3,334 |
+| Time of the model call (average) | 1.09s | 0.91s |
+| Slowest answer | 1.77s | 1.21s |
+
+**We chose `openai/gpt-oss-120b`**, so `ASK_MODEL` stays empty:
+
+- The smaller model saves no tokens, and only 0.18 seconds per answer.
+- Both have the same daily limits on the free plan, and the investigator's helpers already use the smaller one.
+- The score did not decide it. One question of difference is too small to mean much.
+
+**The scores are simple text checks**, not another model:
+
+- **Cited the expected file:** did the answer cite the file that has the answer?
+- **Key facts:** did it mention the 1 or 2 facts that a good answer needs? Each fact has several accepted spellings.
+
+**What went wrong.** All 3 misses named the right function but wrote the citation in the wrong form, such as `[Signer.verify_signature:227-242]` instead of `[src/itsdangerous/signer.py:227-242]`. Our code can't match those, so in the app those sources show `"cited": false`.
+
+**Limits.** It's only 10 questions about one small repo, each asked once. Both models got every key fact, so the facts were too easy to show a difference.
+
+To count the calls first, without making any:
+
+```
+docker compose exec api python /evals/run_answer_eval.py --dry-run
+```
+
+Leave out `--dry-run` to run the eval. It makes 10 Groq calls for each model and took about 4 and a half minutes, because Groq's limit per minute fits only one or two questions. The report prints every answer with a miss, because a right answer in other words can be missed too.

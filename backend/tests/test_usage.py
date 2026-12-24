@@ -23,6 +23,7 @@ def settings(monkeypatch):
     fake = SimpleNamespace(
         chat_model=LEAD,
         subagent_model=HELPER,
+        ask_model=LEAD,
         embed_model=EMBED,
         groq_daily_calls=100,
         groq_daily_tokens=200_000,

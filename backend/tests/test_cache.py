@@ -36,7 +36,8 @@ def settings(monkeypatch):
     fake = SimpleNamespace(
         search_method="vector",
         top_k=10,
-        chat_model="chat-model",
+        chat_model="agent-model",
+        ask_model="ask-model",
         subagent_model="helper-model",
         embed_model="embed-model",
         groq_daily_calls=100,
@@ -95,7 +96,7 @@ def test_spaces_around_the_question_do_not_matter(repo_id):
 
 
 @pytest.mark.parametrize(
-    "change", [{"search_method": "hybrid"}, {"top_k": 5}, {"chat_model": "other"}]
+    "change", [{"search_method": "hybrid"}, {"top_k": 5}, {"ask_model": "other"}]
 )
 def test_another_setting_needs_a_new_answer(repo_id, settings, change):
     ask(repo_id)
@@ -203,15 +204,14 @@ def test_no_old_answer_after_a_failed_ingest(repo_id, ingest_again, monkeypatch)
 def test_usage_shows_the_saved_calls(repo_id, conn):
     conn.execute(
         "INSERT INTO llm_calls (provider, model, endpoint, status, tokens, seconds) "
-        "VALUES ('groq', 'chat-model', '/ask', 200, 500, 2.0)"
+        "VALUES ('groq', 'ask-model', '/ask', 200, 500, 2.0)"
     )
     for _ in range(4):
         ask(repo_id)
 
     body = TestClient(app).get("/usage").json()
 
-    model = body["models"][0]
-    assert model["model"] == "chat-model"
+    [model] = [row for row in body["models"] if row["model"] == "ask-model"]
     assert model["saved_by_cache"] == 3
     # A reused answer isn't a call, an error or a very fast reply.
     assert (model["calls"]["used"], model["tokens"]["used"]) == (1, 500)

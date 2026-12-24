@@ -1,0 +1,592 @@
+{
+  "created_at": "2026-12-24T09:02:25+00:00",
+  "dataset": "itsdangerous_answers",
+  "models": [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b"
+  ],
+  "search_method": "vector",
+  "top_k": 10,
+  "scores": {
+    "openai/gpt-oss-120b": {
+      "questions": 10,
+      "cited_file": 0.9,
+      "key_facts": 1.0,
+      "all_right": 0.9,
+      "average_tokens": 3305.7,
+      "average_seconds": 1.085,
+      "slowest_seconds": 1.77,
+      "calls": 10
+    },
+    "openai/gpt-oss-20b": {
+      "questions": 10,
+      "cited_file": 0.8,
+      "key_facts": 1.0,
+      "all_right": 0.8,
+      "average_tokens": 3333.9,
+      "average_seconds": 0.909,
+      "slowest_seconds": 1.21,
+      "calls": 10
+    }
+  },
+  "results": [
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "How are the salt and the secret key combined?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "facts": [
+        [
+          "django-concat"
+        ],
+        [
+          "hmac"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/signer.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "The way the salt is combined with the secret key depends on the **key\u2011derivation** mode selected for the `Signer`:\n\n* **`concat`** \u2013 the raw salt bytes are placed directly **before** the secret key and the result is hashed:  \n  `digest_method(self.salt + secret_key).digest()`\u3010src/itsdangerous/signer.py:182-213\u3011  \n\n* **`django-concat`** \u2013 the salt, the literal bytes `b\"signer\"`, and then the secret key are concatenated before hashing:  \n  `digest_method(self.salt + b\"signer\" + secret_key).digest()`\u3010src/itsdangerous/signer.py:182-213\u3011  \n\n* **`hmac`** \u2013 an HMAC is created with the secret key as the key; the salt is fed to the HMAC via `mac.update(self.salt)`, and the MAC digest is returned:  \n  `mac = hmac.new(secret_key, \u2026); mac.update(self.salt); return mac.digest()`\u3010src/itsdangerous/signer.py:182-213\u3011  \n\n* **`none`** \u2013 no combination is performed; the secret key is used unchanged:  \n  `return secret_key`\u3010src/itsdangerous/signer.py:182-213\u3011  \n\nSo the salt and secret key are concatenated (with optional extra bytes) for the `concat` and `django-concat` methods, used as HMAC input for the `hmac` method, or left untouched for `none`.",
+      "error": null,
+      "tokens": 5613,
+      "seconds": 1.41,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "How are the salt and the secret key combined?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "facts": [
+        [
+          "django-concat"
+        ],
+        [
+          "hmac"
+        ]
+      ],
+      "cited_expected_file": false,
+      "cited_files": [],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "The `Signer` class combines the salt and the secret key in the `derive_key` method, depending on the chosen key\u2011derivation strategy:\n\n- **`concat`** \u2013 `salt + secret_key` is hashed with the digest function.  \n- **`django-concat`** \u2013 `salt + b\"signer\" + secret_key` is hashed.  \n- **`hmac`** \u2013 an HMAC is created using `secret_key` as the key and the `salt` as the message.  \n- **`none`** \u2013 the secret key is used unchanged.  \n\nThese combinations are implemented in the `derive_key` method of `src/itsdangerous/signer.py`.  \n\n[itsdangerous/signer.py:182-213]",
+      "error": null,
+      "tokens": 5395,
+      "seconds": 1.07,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "Which secret key is tried first when checking a signature?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "facts": [
+        [
+          "newest",
+          "most recent",
+          "latest",
+          "last key",
+          "last one",
+          "last item",
+          "reverse"
+        ]
+      ],
+      "cited_expected_file": false,
+      "cited_files": [],
+      "facts_found": [
+        true
+      ],
+      "answer": "When a signature is verified, the code iterates over `self.secret_keys` in reverse order, so the **newest (last) entry in the `secret_keys` list** is tried first.\u202fThis is the same key returned by the `secret_key` property.\u202f[Signer.verify_signature:227-242]\u202f[Signer.secret_key:175-180]",
+      "error": null,
+      "tokens": 5247,
+      "seconds": 0.9,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "Which secret key is tried first when checking a signature?",
+      "expected_file": "src/itsdangerous/signer.py",
+      "facts": [
+        [
+          "newest",
+          "most recent",
+          "latest",
+          "last key",
+          "last one",
+          "last item",
+          "reverse"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/signer.py"
+      ],
+      "facts_found": [
+        true
+      ],
+      "answer": "When a signature is verified, the signer starts with the **most recent key** (the last element of `self.secret_keys`). The code iterates over `reversed(self.secret_keys)`, so the newest key is tried first, falling back to older keys if the verification fails.  \n\n[ src/itsdangerous/signer.py:227-242 ]",
+      "error": null,
+      "tokens": 5338,
+      "seconds": 0.83,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "What gets tried if the main signer can't verify the data?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "facts": [
+        [
+          "fallback_signers",
+          "fallback signer"
+        ],
+        [
+          "iter_unsigners"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/serializer.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "When the primary\u202f`Signer`\u202fcreated by\u202f`make_signer`\u202ffails to verify the data, the `Serializer` falls back to the signers listed in its\u202f`fallback_signers`.\u202f`iter_unsigners` first yields the main signer and then, for each entry in\u202f`fallback_signers`, constructs a new signer (using the class or kwargs provided) for every secret key and yields those as well\u3010src/itsdangerous/serializer.py:287-307\u3011. The loading methods (`loads`, `loads_unsafe`, etc.) iterate over this generator, so after the main signer\u2019s verification fails, each fallback signer is tried in turn\u3010src/itsdangerous/serializer.py:328-343\u3011.",
+      "error": null,
+      "tokens": 5525,
+      "seconds": 1.2,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "What gets tried if the main signer can't verify the data?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "facts": [
+        [
+          "fallback_signers",
+          "fallback signer"
+        ],
+        [
+          "iter_unsigners"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/serializer.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "If the default (main) signer fails to verify the data, the serializer will try each of the *fallback signers* in turn.  \n`Serializer.iter_unsigners` yields the default signer first, then constructs and yields a signer for every entry in `fallback_signers`. The `loads` method iterates over this generator, catching a `BadSignature` from the current signer and moving on to the next one until one succeeds or all are exhausted.  \n\n[ src/itsdangerous/serializer.py:287-307 ] [ src/itsdangerous/serializer.py:328-343 ]",
+      "error": null,
+      "tokens": 5458,
+      "seconds": 0.98,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "How can I read unverified data from a file?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "facts": [
+        [
+          "load_unsafe"
+        ],
+        [
+          "tuple",
+          "signature_valid",
+          "(bool",
+          "(true",
+          "(false",
+          "whether the signature"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/serializer.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "You can use the serializer\u2019s **`load_unsafe`** method. It reads the whole file, then delegates to `loads_unsafe`, returning a tuple\u202f`(signature_valid, payload)` without verifying the signature.\n\n```python\nvalid, data = my_serializer.load_unsafe(open('myfile.txt', 'rb'), salt=...)\n```\n\n* `load_unsafe` reads the file and calls `loads_unsafe`\u202f\u2013\u202fsee its implementation\u202f[ src/itsdangerous/serializer.py:397-404 ].  \n* The underlying `loads_unsafe` does the actual \u201cunsafe\u201d deserialization and always returns the `(bool, payload)` tuple\u202f[ src/itsdangerous/serializer.py:349-365 ].",
+      "error": null,
+      "tokens": 2929,
+      "seconds": 0.84,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "How can I read unverified data from a file?",
+      "expected_file": "src/itsdangerous/serializer.py",
+      "facts": [
+        [
+          "load_unsafe"
+        ],
+        [
+          "tuple",
+          "signature_valid",
+          "(bool",
+          "(true",
+          "(false",
+          "whether the signature"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/serializer.py",
+        "src/itsdangerous/timed.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "You can read an \u201cunverified\u201d payload from a file by calling the `load_unsafe` method on a `Serializer` (or a subclass like `TimedSerializer`).  \n`load_unsafe` simply reads the file\u2019s contents and forwards them to `loads_unsafe`, which returns a tuple of `(signature_valid, payload)` rather than raising an error if the signature is bad.\n\n```python\n# Example with a regular Serializer\nwith open(\"data.txt\", \"rb\") as f:\n    signature_ok, payload = serializer.load_unsafe(f, salt=\"my-salt\")\n    if signature_ok:\n        print(\"Verified payload:\", payload)\n    else:\n        print(\"Payload was not verified:\", payload)\n```\n\nFor a `TimedSerializer` you can also supply a maximum age:\n\n```python\n# Example with a TimedSerializer\nwith open(\"timed_data.txt\", \"rb\") as f:\n    signature_ok, payload = timed_serializer.loads_unsafe(\n        f.read(), max_age=3600, salt=\"my-salt\"\n    )\n    # ... same handling as above\n```\n\nThe implementation is in the following chunks:\n\n* `Serializer.load_unsafe` reads the file and delegates to `loads_unsafe` \u2013 `[src/itsdangerous/serializer.py:397-404]`.\n* `Serializer.loads_unsafe` returns the signature status and payload \u2013 `[src/itsdangerous/serializer.py:349-365]`.\n* `TimedSerializer.loads_unsafe` adds the `max_age` logic \u2013 `[src/itsdangerous/timed.py:222-228]`.",
+      "error": null,
+      "tokens": 3320,
+      "seconds": 1.16,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "How is a timestamp turned into a date with a timezone?",
+      "expected_file": "src/itsdangerous/timed.py",
+      "facts": [
+        [
+          "fromtimestamp"
+        ],
+        [
+          "utc"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "The integer timestamp returned by `TimestampSigner.get_timestamp()` is converted to a timezone\u2011aware `datetime` by the method `TimestampSigner.timestamp_to_datetime`. It calls\u202f`datetime.fromtimestamp(ts, tz=timezone.utc)`, which creates an aware `datetime` object in UTC.\u202f[ src/itsdangerous/timed.py:35-43 ]",
+      "error": null,
+      "tokens": 2501,
+      "seconds": 1.2,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "How is a timestamp turned into a date with a timezone?",
+      "expected_file": "src/itsdangerous/timed.py",
+      "facts": [
+        [
+          "fromtimestamp"
+        ],
+        [
+          "utc"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "A timestamp is converted to a timezone\u2011aware `datetime` by calling `datetime.fromtimestamp(ts, tz=timezone.utc)`, which creates a UTC\u2011aware `datetime` object from the integer epoch value. [src/itsdangerous/timed.py:35-43]",
+      "error": null,
+      "tokens": 2468,
+      "seconds": 0.75,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "Why is an expired value rejected right away instead of trying other signers?",
+      "expected_file": "src/itsdangerous/timed.py",
+      "facts": [
+        [
+          "SignatureExpired"
+        ],
+        [
+          "successfully",
+          "was valid",
+          "is valid",
+          "valid signature",
+          "signature matched",
+          "signature matches",
+          "already verified",
+          "signature is correct",
+          "signature was correct"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/timed.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "`TimedSerializer.loads` iterates over each possible signer. When a signer\u2019s `unsign` call raises `SignatureExpired`, the method catches that exception and **re\u2011raises it immediately**, skipping the fallback signers:\n\n```python\nexcept SignatureExpired:\n    # The signature was unsigned successfully but was\n    # expired. Do not try the next signer.\n    raise\n```\n\nSo an expired value is rejected right away because the code deliberately treats an expired but otherwise valid signature as a final failure and does not attempt other signers.\u202f[src/itsdangerous/timed.py:185-220]",
+      "error": null,
+      "tokens": 3760,
+      "seconds": 1.18,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "Why is an expired value rejected right away instead of trying other signers?",
+      "expected_file": "src/itsdangerous/timed.py",
+      "facts": [
+        [
+          "SignatureExpired"
+        ],
+        [
+          "successfully",
+          "was valid",
+          "is valid",
+          "valid signature",
+          "signature matched",
+          "signature matches",
+          "already verified",
+          "signature is correct",
+          "signature was correct"
+        ]
+      ],
+      "cited_expected_file": false,
+      "cited_files": [],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "An expired signature is rejected immediately because the timestamp that makes it expired is part of the signed data, not part of the key. If one signer sees the signature as valid but expired, the same timestamp will cause every other signer to consider it expired as well. Therefore the loop stops and the exception is re\u2011raised instead of trying the fallback signers. This is explicit in the code:\n\n```text\nexcept SignatureExpired:\n    # The signature was unsigned successfully but was\n    # expired. Do not try the next signer.\n    raise\n```\n[TimedSerializer.loads, lines 200\u2011205]",
+      "error": null,
+      "tokens": 3935,
+      "seconds": 1.21,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "How is extra whitespace left out of the JSON?",
+      "expected_file": "src/itsdangerous/_json.py",
+      "facts": [
+        [
+          "separators"
+        ],
+        [
+          "_CompactJSON"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/_json.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "Extra whitespace is removed by the custom JSON dumper.\u202f`_CompactJSON.dumps` calls the standard `json.dumps` but first sets two keyword arguments:\n\n* `ensure_ascii=False` (keeps non\u2011ASCII characters as\u2011is)  \n* `separators=(\",\", \":\")` \u2013 this tells the JSON encoder to use a comma and a colon **without** the usual space characters after them, so the output contains no extra whitespace.\n\nThese settings are applied in the `dumps` method:\n\n```python\nkwargs.setdefault(\"ensure_ascii\", False)\nkwargs.setdefault(\"separators\", (\",\", \":\"))\nreturn _json.dumps(obj, **kwargs)\n```\n\n[ src/itsdangerous/_json.py:14-18 ]",
+      "error": null,
+      "tokens": 1660,
+      "seconds": 0.69,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "How is extra whitespace left out of the JSON?",
+      "expected_file": "src/itsdangerous/_json.py",
+      "facts": [
+        [
+          "separators"
+        ],
+        [
+          "_CompactJSON"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/_json.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "The `_CompactJSON` serializer removes whitespace by customizing its `dumps` method.  \nIt calls `_json.dumps` with `separators=(\\\",\\\", \\\":\\\")` and `ensure_ascii=False`, which tells the JSON encoder to output the most compact form\u2014no spaces after commas or colons.  \n\n```\ndef dumps(obj, **kwargs):\n    kwargs.setdefault(\"ensure_ascii\", False)\n    kwargs.setdefault(\"separators\", (\",\", \":\"))\n    return _json.dumps(obj, **kwargs)\n```\n[<chunk label=\"src/itsdangerous/_json.py:14-18\" symbol=\"_CompactJSON.dumps\">]",
+      "error": null,
+      "tokens": 1665,
+      "seconds": 0.68,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "How are raw bytes encoded so they can go in a URL?",
+      "expected_file": "src/itsdangerous/encoding.py",
+      "facts": [
+        [
+          "urlsafe_b64encode",
+          "url-safe base64",
+          "urlsafe base64"
+        ],
+        [
+          "padding",
+          "rstrip",
+          "trailing ="
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/encoding.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "Raw bytes are turned into a URL\u2011safe base64 representation. The `base64_encode` helper first ensures the value is a `bytes` object with `want_bytes` and then calls `base64.urlsafe_b64encode`, finally stripping any padding \u201c=\u201d characters so the result can safely appear in a URL\u3010src/itsdangerous/encoding.py:20-25\u3011\u3010src/itsdangerous/encoding.py:11-17\u3011. This function is used by `URLSafeSerializerMixin.dump_payload` (after optional zlib compression) to produce the final URL\u2011safe payload\u3010src/itsdangerous/url_safe.py:55-69\u3011.",
+      "error": null,
+      "tokens": 1666,
+      "seconds": 1.06,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "How are raw bytes encoded so they can go in a URL?",
+      "expected_file": "src/itsdangerous/encoding.py",
+      "facts": [
+        [
+          "urlsafe_b64encode",
+          "url-safe base64",
+          "urlsafe base64"
+        ],
+        [
+          "padding",
+          "rstrip",
+          "trailing ="
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/encoding.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "Raw bytes are turned into a URL\u2011safe string with Base64. The `base64_encode` helper uses Python\u2019s `base64.urlsafe_b64encode`, strips any trailing \u201c=\u201d padding, and then the URL\u2011safe serializer optionally prefixes a \u201c.\u201d if the data were zlib\u2011compressed. In code:\n\n- `base64_encode` does `base64.urlsafe_b64encode(string).rstrip(b\"=\")`\u3010src/itsdangerous/encoding.py:20-25\u3011.\n- `URLSafeSerializerMixin.dump_payload` calls `base64_encode` on the (possibly compressed) JSON payload and, if compression was used, prefixes a dot\u3010src/itsdangerous/url_safe.py:55-69\u3011.\n\nThus, raw bytes become a URL\u2011friendly string by URL\u2011safe Base64 encoding (without padding).",
+      "error": null,
+      "tokens": 1696,
+      "seconds": 0.79,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "Which error keeps the data that failed the signature check?",
+      "expected_file": "src/itsdangerous/exc.py",
+      "facts": [
+        [
+          "BadSignature"
+        ],
+        [
+          "payload"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/exc.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "The exception that stores the data that failed the signature check is **`BadSignature`** \u2013 it saves the offending payload in its `payload` attribute (and subclasses inherit this behavior)\u3010src/itsdangerous/exc.py:25-33\u3011.",
+      "error": null,
+      "tokens": 2164,
+      "seconds": 0.6,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "Which error keeps the data that failed the signature check?",
+      "expected_file": "src/itsdangerous/exc.py",
+      "facts": [
+        [
+          "BadSignature"
+        ],
+        [
+          "payload"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/exc.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "The exception that preserves the data that failed the signature check is **`BadSignature`**.  \nIts constructor stores the payload that caused the failure in the `payload` attribute.  \n\n[src/itsdangerous/exc.py:25-33]",
+      "error": null,
+      "tokens": 2123,
+      "seconds": 0.59,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-120b",
+      "question": "How do I get a URL-safe token that also expires?",
+      "expected_file": "src/itsdangerous/url_safe.py",
+      "facts": [
+        [
+          "URLSafeTimedSerializer"
+        ],
+        [
+          "max_age"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/url_safe.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "Use the **`URLSafeTimedSerializer`** \u2013 it combines the URL\u2011safe encoding logic (from `URLSafeSerializerMixin`) with the time\u2011based signing logic of `TimedSerializer`.  \n\n```python\nfrom itsdangerous import URLSafeTimedSerializer\n\nserializer = URLSafeTimedSerializer(secret_key)\ntoken = serializer.dumps(data)          # creates a URL\u2011safe token\n# when loading you can require it not to be older than, e.g., 3600\u202fs:\noriginal = serializer.loads(token, max_age=3600)\n```\n\n`URLSafeTimedSerializer` is defined as a subclass of `URLSafeSerializerMixin` and `TimedSerializer[str]`, so it produces a URL\u2011safe string that also carries a timestamp and can be validated for expiry\u202f[ src/itsdangerous/url_safe.py:79-83 ]. The mixin handles compression and Base64\u2011URL encoding\u202f[ src/itsdangerous/url_safe.py:15-69 ]. The underlying `TimedSerializer` supplies the expiration\u2011checking functionality.",
+      "error": null,
+      "tokens": 1992,
+      "seconds": 1.77,
+      "tries": 1
+    },
+    {
+      "model": "openai/gpt-oss-20b",
+      "question": "How do I get a URL-safe token that also expires?",
+      "expected_file": "src/itsdangerous/url_safe.py",
+      "facts": [
+        [
+          "URLSafeTimedSerializer"
+        ],
+        [
+          "max_age"
+        ]
+      ],
+      "cited_expected_file": true,
+      "cited_files": [
+        "src/itsdangerous/timed.py",
+        "src/itsdangerous/url_safe.py"
+      ],
+      "facts_found": [
+        true,
+        true
+      ],
+      "answer": "To get a token that is safe to put in a URL and that also expires, use the `URLSafeTimedSerializer`.  \n\n```python\nfrom itsdangerous import URLSafeTimedSerializer\n\nserializer = URLSafeTimedSerializer(secret_key, salt=\"my-salt\")\ntoken = serializer.dumps(data)            # URL\u2011safe token\nvalue = serializer.loads(token, max_age=3600)  # expires after 1 hour\n```\n\n`URLSafeTimedSerializer` is defined as a mix\u2011in of `URLSafeSerializerMixin` (which compresses and base64\u2011encodes the payload) and `TimedSerializer` (which attaches a timestamp and checks expiry).  \n\n- Class definition: **[src/itsdangerous/url_safe.py:79-83]**  \n- Timestamp handling is done in `TimedSerializer` (e.g., `TimestampSigner.sign`). **[src/itsdangerous/timed.py:45-51]**",
+      "error": null,
+      "tokens": 1941,
+      "seconds": 1.03,
+      "tries": 1
+    }
+  ]
+}

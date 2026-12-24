@@ -25,6 +25,7 @@ def make_settings(**overrides):
         "groq_api_key": GROQ_KEY,
         "groq_base_url": "https://groq.test",
         "chat_model": "chat-model",
+        "ask_model": "",
         "subagent_model": "subagent-model",
         "gemini_api_key": GEMINI_KEY,
         "gemini_base_url": "https://gemini.test",
@@ -265,6 +266,16 @@ def test_subagent_model_has_a_default(monkeypatch):
     monkeypatch.delenv("SUBAGENT_MODEL", raising=False)
     values = make_settings().model_dump(exclude={"subagent_model"})
     assert Settings(**values).subagent_model == "openai/gpt-oss-20b"
+
+
+def test_ask_model_defaults_to_the_chat_model(fake, monkeypatch):
+    assert make_settings().ask_model == "chat-model"
+
+    monkeypatch.setattr(llm, "get_settings", lambda: make_settings(ask_model="fast"))
+    llm.chat(MESSAGES)
+    fake.groq.chat.completions.create.assert_called_once_with(
+        model="fast", messages=MESSAGES
+    )
 
 
 def test_search_settings(monkeypatch):

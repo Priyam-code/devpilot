@@ -67,8 +67,8 @@ def _gemini_client() -> OpenAI:
 
 
 def chat(messages: list[ChatCompletionMessageParam]) -> str:
-    """Send a conversation to the chat model and return its reply."""
-    model = _require("CHAT_MODEL", get_settings().chat_model)
+    """Send a conversation to the model for /ask and return its reply."""
+    model = _require("ASK_MODEL or CHAT_MODEL", get_settings().ask_model)
     return _chat(_groq_client(), model, messages)
 
 

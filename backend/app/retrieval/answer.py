@@ -55,8 +55,12 @@ class Answer:
     cached: bool = False
 
 
-def ask(repo_id: int, question: str) -> Answer:
-    """Answer a question about an ingested repo."""
+def ask(repo_id: int, question: str, use_cache: bool = True) -> Answer:
+    """Answer a question about an ingested repo.
+
+    With use_cache=False, no saved answer is used and none is saved. The eval needs
+    this, to measure the model each time.
+    """
     repo, version = _check_repo_is_ready(repo_id)
     settings = get_settings()
     key = cache.CacheKey(
@@ -65,17 +69,17 @@ def ask(repo_id: int, question: str) -> Answer:
         question,
         settings.search_method,
         settings.top_k,
-        settings.chat_model,
+        settings.ask_model,
     )
-    with tracing.trace("/ask", repo, ["chat_model"], input=question) as step:
-        if saved := cache.load(key):
+    with tracing.trace("/ask", repo, ["ask_model"], input=question) as step:
+        if use_cache and (saved := cache.load(key)):
             sources = [Source(**source) for source in saved["sources"]]
             result = Answer(saved["answer"], sources, cached=True)
-            usage.record_cache_hit(settings.chat_model)
+            usage.record_cache_hit(settings.ask_model)
         else:
             result = _ask(repo_id, question)
             # Without sources the chat model wasn't called, so nothing is saved.
-            if result.sources:
+            if use_cache and result.sources:
                 cache.save(key, asdict(result))
         step.update(output=result.answer, metadata={"cached": result.cached})
     return result

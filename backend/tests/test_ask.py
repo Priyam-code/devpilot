@@ -44,7 +44,7 @@ def repo_id(add_repo):
 @pytest.fixture(autouse=True)
 def settings(monkeypatch):
     """The default search settings, whatever this computer's .env says."""
-    fake = SimpleNamespace(search_method="vector", top_k=10, chat_model="chat-model")
+    fake = SimpleNamespace(search_method="vector", top_k=10, ask_model="ask-model")
     monkeypatch.setattr(answer, "get_settings", lambda: fake)
     return fake
 

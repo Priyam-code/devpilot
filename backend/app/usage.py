@@ -241,6 +241,7 @@ def _models(conn: Connection) -> list[ModelUsage]:
     counts = {
         settings.chat_model: ("groq", 0, 0, 0, 0, 0),
         settings.subagent_model: ("groq", 0, 0, 0, 0, 0),
+        settings.ask_model: ("groq", 0, 0, 0, 0, 0),
         settings.embed_model: ("gemini", 0, 0, 0, 0, 0),
     } | {model: tuple(rest) for model, *rest in rows}
     groq = {row[0]: row[1:] for row in conn.execute("SELECT * FROM groq_limits")}

@@ -127,6 +127,7 @@ def models(monkeypatch, groq):
         groq_api_key=SecretStr(KEY),
         groq_base_url=groq.url,
         chat_model="lead-model",
+        ask_model="lead-model",
         gemini_api_key=SecretStr("fake-gemini-key"),
         gemini_base_url=groq.url,
         embed_model="embed-model",
@@ -220,6 +221,7 @@ def langfuse(monkeypatch):
         langfuse_base_url=f"http://127.0.0.1:{server.server_port}",
         groq_api_key=SecretStr(KEY),
         chat_model="lead-model",
+        ask_model="lead-model",
         subagent_model="helper-model",
     )
     monkeypatch.setattr(tracing, "get_settings", lambda: settings)

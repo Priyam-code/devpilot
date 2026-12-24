@@ -1,0 +1,10 @@
+{"question": "How are the salt and the secret key combined?", "expected_file": "src/itsdangerous/signer.py", "facts": [["django-concat"], ["hmac"]]}
+{"question": "Which secret key is tried first when checking a signature?", "expected_file": "src/itsdangerous/signer.py", "facts": [["newest", "most recent", "latest", "last key", "last one", "last item", "reverse"]]}
+{"question": "What gets tried if the main signer can't verify the data?", "expected_file": "src/itsdangerous/serializer.py", "facts": [["fallback_signers", "fallback signer"], ["iter_unsigners"]]}
+{"question": "How can I read unverified data from a file?", "expected_file": "src/itsdangerous/serializer.py", "facts": [["load_unsafe"], ["tuple", "signature_valid", "(bool", "(true", "(false", "whether the signature"]]}
+{"question": "How is a timestamp turned into a date with a timezone?", "expected_file": "src/itsdangerous/timed.py", "facts": [["fromtimestamp"], ["utc"]]}
+{"question": "Why is an expired value rejected right away instead of trying other signers?", "expected_file": "src/itsdangerous/timed.py", "facts": [["SignatureExpired"], ["successfully", "was valid", "is valid", "valid signature", "signature matched", "signature matches", "already verified", "signature is correct", "signature was correct"]]}
+{"question": "How is extra whitespace left out of the JSON?", "expected_file": "src/itsdangerous/_json.py", "facts": [["separators"], ["_CompactJSON"]]}
+{"question": "How are raw bytes encoded so they can go in a URL?", "expected_file": "src/itsdangerous/encoding.py", "facts": [["urlsafe_b64encode", "url-safe base64", "urlsafe base64"], ["padding", "rstrip", "trailing ="]]}
+{"question": "Which error keeps the data that failed the signature check?", "expected_file": "src/itsdangerous/exc.py", "facts": [["BadSignature"], ["payload"]]}
+{"question": "How do I get a URL-safe token that also expires?", "expected_file": "src/itsdangerous/url_safe.py", "facts": [["URLSafeTimedSerializer"], ["max_age"]]}

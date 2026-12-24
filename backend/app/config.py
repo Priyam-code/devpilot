@@ -8,7 +8,7 @@ be left out.
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator, Field, SecretStr
+from pydantic import BeforeValidator, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The length of every vector. The database columns have the same size.
@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     chat_model: str
     # A smaller model for the deep agent's helpers. The lead uses chat_model.
     subagent_model: str = "openai/gpt-oss-20b"
+    # The model for /ask. If it's empty, /ask uses chat_model too.
+    ask_model: str = ""
 
     gemini_api_key: SecretStr
     gemini_base_url: str
@@ -60,6 +62,11 @@ class Settings(BaseSettings):
     # How /ask finds code, and how many chunks it sends to the chat model.
     search_method: Literal["vector", "hybrid"] = "vector"
     top_k: int = Field(default=10, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def fill_in_ask_model(self) -> "Settings":
+        self.ask_model = self.ask_model or self.chat_model
+        return self
 
 
 @lru_cache
