@@ -1,13 +1,20 @@
 """Tests for the retrieval eval. llm.embed is mocked, and the SQL runs for real."""
 
 import json
+import re
+import subprocess
 from collections import Counter
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import ingest_repo
 import pytest
 import run_evals
+from fakes import KEY
+from pydantic import SecretStr
 
 from app import llm
+from app.ingest import ingest
 from app.retrieval.search import SearchResult
 
 DATASET = [
@@ -170,6 +177,83 @@ def test_questions_are_embedded_in_one_batch_and_only_once(
     embed.reset_mock()
     run_evals.run_eval("vector", "demo", "tune")
     embed.assert_not_called()
+
+
+# limits, for the weekly run on GitHub
+
+
+def test_scores_at_the_limit_pass(conn, demo_repo, write_dataset, tmp_path):
+    write_dataset(DATASET)
+    folder = tmp_path / "somewhere" / "else"
+
+    limits = ["--min-hit-at-8", "1", "--min-mrr", "0.667"]
+    run_evals.main(["--dataset", "demo", "--save-to", str(folder), *limits])
+
+    assert len(list(folder.iterdir())) == 1
+    assert not run_evals.RESULTS_DIR.exists()
+
+
+def test_scores_below_a_limit_fail_but_are_saved(conn, demo_repo, write_dataset):
+    write_dataset(DATASET)
+
+    with pytest.raises(SystemExit) as stopped:
+        run_evals.main(["--dataset", "demo", "--min-hit-at-8", "0.9", "--min-mrr", "0.67"])
+
+    # A text instead of a number makes the exit code 1, so GitHub sees a failure.
+    assert stopped.value.code == (
+        "Error: The scores are too low:\n"
+        "  symbol mrr is 0.667, but must be at least 0.67"
+    )
+    assert len(list(run_evals.RESULTS_DIR.iterdir())) == 1
+
+
+def test_no_questions_to_score_is_a_failure(conn, demo_repo, write_dataset):
+    write_dataset([DATASET[2]])
+    with pytest.raises(SystemExit, match="no questions to measure symbol hit@8"):
+        run_evals.main(["--dataset", "demo", "--min-hit-at-8", "0.9"])
+
+
+# the ingest command
+
+
+@pytest.fixture
+def clone(monkeypatch, tmp_path):
+    """Makes a real git repo instead of cloning one from GitHub."""
+
+    def fake_clone(git_url, folder):
+        folder.mkdir(parents=True)
+        (folder / "a.py").write_text("def near():\n    return 1\n")
+        for command in (
+            ["init", "-q"],
+            ["add", "."],
+            ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "-m", "x"],
+        ):
+            subprocess.run(["git", *command], cwd=folder, check=True)
+
+    monkeypatch.setattr(ingest, "REPOS_DIR", tmp_path / "repos")
+    monkeypatch.setattr(ingest, "clone_repo", fake_clone)
+
+
+def test_ingest_command(conn, clone, capfd):
+    ingest_repo.main("https://github.com/ada/demo")
+
+    output = capfd.readouterr().out
+    assert "1 files, 1 chunks, 1 embedded" in output
+    assert re.search(r"Commit \w+ from \d{4}-\d\d-\d\d", output)
+    assert run_evals.find_repo(conn, "demo")
+
+
+def test_ingest_command_never_shows_the_key(conn, clone, embed, monkeypatch):
+    settings = SimpleNamespace(
+        groq_api_key=SecretStr("other-key"), gemini_api_key=SecretStr(KEY)
+    )
+    monkeypatch.setattr(llm, "get_settings", lambda: settings)
+    embed.side_effect = llm.LLMError(f"Bad key {KEY}")
+
+    with pytest.raises(SystemExit) as stopped:
+        ingest_repo.main("https://github.com/ada/demo")
+
+    assert stopped.value.code == "Error: Bad key [key removed]"
 
 
 # mistakes in the dataset

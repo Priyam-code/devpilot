@@ -5,6 +5,9 @@
 Use the tune questions while changing retrieval. Keep the test questions for the
 final comparison: tuning against them would make their scores too good.
 
+--min-hit-at-8 and --min-mrr make the run fail if the symbol scores are lower.
+The weekly run on GitHub uses them, see .github/workflows/eval.yml.
+
 Scores, over the questions that have an answer in the repo:
   hit@k  the share of questions with the right code in the top k chunks
   MRR    the average of 1/rank for the right code, or 0 if it isn't in the top 10
@@ -213,7 +216,26 @@ def print_report(run: dict) -> None:
     print(f"\nNot scored: {skipped} questions the repo can't answer")
 
 
-def run_eval(method: str, dataset: str, split: str) -> Path:
+def check_limits(run: dict, limits: dict[str, float | None]) -> None:
+    """Raise EvalError if a symbol score is below its limit. None means no limit."""
+    scores = run["scores"]["symbol"]["all"]
+    problems = []
+    for name, limit in limits.items():
+        if limit is None:
+            continue
+        if scores[name] is None:
+            problems.append(f"there are no questions to measure symbol {name}")
+        elif scores[name] < limit:
+            problems.append(
+                f"symbol {name} is {scores[name]}, but must be at least {limit}"
+            )
+    if problems:
+        raise EvalError("The scores are too low:\n  " + "\n  ".join(problems))
+
+
+def run_eval(
+    method: str, dataset: str, split: str, save_to: Path | None = None
+) -> Path:
     """Run one eval, print the report and return the path of the saved results."""
     questions = load_dataset(DATASETS_DIR / f"{dataset}.jsonl")
     with connect() as conn:
@@ -241,8 +263,9 @@ def run_eval(method: str, dataset: str, split: str) -> Path:
     }
     print_report(run)
 
-    RESULTS_DIR.mkdir(exist_ok=True)
-    path = RESULTS_DIR / f"{now:%Y-%m-%d_%H%M%S}_{method}_{split}.json"
+    folder = save_to or RESULTS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{now:%Y-%m-%d_%H%M%S}_{method}_{split}.json"
     path.write_text(json.dumps(run, indent=2) + "\n", "utf-8")
     print(f"Saved {path}")
     return path
@@ -257,9 +280,21 @@ def main(args: list[str] | None = None) -> None:
         help="a file in evals/datasets, named after the ingested repo it tests",
     )
     parser.add_argument("--split", choices=SPLITS, default="tune")
+    parser.add_argument("--min-hit-at-8", type=float, help="fail below this score")
+    parser.add_argument("--min-mrr", type=float, help="fail below this score")
+    parser.add_argument(
+        "--save-to", type=Path, help="a folder for the results file, not evals/results"
+    )
     options = parser.parse_args(args)
     try:
-        run_eval(options.method, options.dataset, options.split)
+        path = run_eval(
+            options.method, options.dataset, options.split, options.save_to
+        )
+        # After saving, so the results of a bad run can still be read.
+        check_limits(
+            json.loads(path.read_text("utf-8")),
+            {"hit@8": options.min_hit_at_8, "mrr": options.min_mrr},
+        )
     except EvalError as exc:
         sys.exit(f"Error: {exc}")
     except (OpenAIError, LLMError) as exc:

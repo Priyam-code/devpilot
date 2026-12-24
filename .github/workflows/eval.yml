@@ -1,0 +1,98 @@
+# Checks once a week that search still finds the right code. Uses real Gemini calls.
+name: Search eval
+
+# When to run: with the "Run workflow" button, and every Monday at 03:23 UTC
+# (08:53 in India). Not on every push, to save Gemini's free quota.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * 1"
+
+# The workflow may read the code, but not change anything on GitHub.
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # An empty database with pgvector, only for this run.
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: devpilot
+          POSTGRES_PASSWORD: devpilot
+          POSTGRES_DB: devpilot
+        ports:
+          - 5432:5432
+        # Waits until the database is ready before the steps start.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U devpilot -d devpilot"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    # Nothing here is secret. Groq isn't used, so its key and address are made up.
+    env:
+      DATABASE_URL: postgresql://devpilot:devpilot@localhost:5432/devpilot
+      GROQ_API_KEY: not-a-real-key
+      GROQ_BASE_URL: http://127.0.0.1:9
+      CHAT_MODEL: no-model
+      GEMINI_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai/
+      EMBED_MODEL: gemini-embedding-001
+      PYTHONPATH: ${{ github.workspace }}/backend
+
+    steps:
+      # Only the steps that need the real key get it. GitHub hides it in the logs.
+      - name: Check that the Gemini key is set
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::Add GEMINI_API_KEY under Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+
+      - name: Get the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install requirements
+        run: pip install -r backend/requirements.txt
+
+      # The app clones repos into /data, which doesn't exist here yet.
+      - name: Make the folder for cloned repos
+        run: sudo install -d -o "$USER" /data
+
+      - name: Ingest itsdangerous
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python evals/ingest_repo.py https://github.com/pallets/itsdangerous
+
+      # Fails if a score is below its limit.
+      - name: Run the eval on the test set
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: >-
+          python evals/run_evals.py --method vector --split test
+          --min-hit-at-8 0.9 --min-mrr 0.75
+          --save-to "$RUNNER_TEMP/results"
+
+      # Also when the scores are too low, because then you want to see why.
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-results
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: ignore

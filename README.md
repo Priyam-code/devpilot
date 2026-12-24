@@ -355,7 +355,9 @@ docker compose exec api python /evals/run_answer_eval.py --dry-run
 
 Leave out `--dry-run` to run the eval. It makes 10 Groq calls for each model and took about 4 and a half minutes, because Groq's limit per minute fits only one or two questions. The report prints every answer with a miss, because a right answer in other words can be missed too.
 
-## Phase 7: tests on every push
+## Phase 7: automatic checks on GitHub
+
+### Tests on every push
 
 A **GitHub Actions workflow** is a list of steps that GitHub runs by itself. Ours is [tests.yml](.github/workflows/tests.yml). On every push and pull request, GitHub starts an empty Linux computer, installs the requirements and runs the tests. The badge at the top shows the last result for `master`.
 
@@ -372,3 +374,25 @@ To run the same tests as GitHub:
 ```
 docker compose exec api pytest -m "not docker"
 ```
+
+### A weekly search eval
+
+[eval.yml](.github/workflows/eval.yml) checks that search still finds the right code. It ingests itsdangerous into an empty database and asks the 15 test questions from Phase 2, with vector search. It starts in two ways:
+
+- **By hand:** on GitHub, open **Actions**, then **Search eval**, then **Run workflow**.
+- **Every Monday** at 03:23 UTC. GitHub can start it later when it's busy, and stops weekly runs after 60 days without any activity in the repo.
+
+The run fails if one of these scores for the exact function or class is too low:
+
+| Score | Lowest allowed | Phase 2 result |
+|---|---|---|
+| hit@8 | 0.9 | 1.000 |
+| MRR | 0.75 | 0.856 |
+
+With 15 questions, one miss for hit@8 is still fine, but two are not. The results file is saved with each run under **Artifacts**, also if the scores are too low.
+
+**One run makes 3 calls to Gemini:** 2 for the 70 pieces of code (up to 50 in one call), and 1 for the 15 questions. That is 85 texts, in case Google counts each text. The database starts empty, so everything is embedded again each time.
+
+**The key** comes from a GitHub secret called `GEMINI_API_KEY`. Only the steps that need it can read it, and it is never printed. Add it under **Settings**, **Secrets and variables**, **Actions**.
+
+A lower score isn't always our fault: the run uses the newest itsdangerous code and Gemini's current model. The log shows which commit was used.
