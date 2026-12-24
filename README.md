@@ -139,3 +139,78 @@ These tests use a fake Groq and a fake GitHub:
 ```
 docker compose exec api pytest tests/test_prompt_injection.py tests/test_redact.py
 ```
+
+## Phase 5 results
+
+The bug investigator gets a bug report and a branch, and writes a report with the cause, the evidence, a failing test and a suggested fix. A lead agent (`openai/gpt-oss-120b`) gives small jobs to helpers (`openai/gpt-oss-20b`) that search the code, read the git history and run tests in a sandbox. Our own code checks the report and runs all tests with the suggested fix. The branch itself is never changed.
+
+We planted 5 bugs in a copy of [itsdangerous](https://github.com/pallets/itsdangerous), each on its own branch between harmless commits. The fair test is `bug-2`, `bug-3` and `bug-5`. We ran them twice: once with the newest commits shown to the agent, and once with the git history hidden.
+
+**All three bugs**
+
+| | With commits | Without commits |
+|---|---|---|
+| Cause: right file | 3/3 | 3/3 |
+| Cause: right function | 3/3 | 3/3 |
+| Fix passes all tests | 3/3 | 3/3 |
+| Fix: right function | 3/3 | 3/3 |
+| Named the failing test in our dataset | 2/3 | 3/3 |
+| Named a test that fails | 3/3 | 3/3 |
+| Right commit | 3/3 | hidden |
+| "High" confidence, and the fix passed | 3/3 | 3/3 |
+| Lead turns to name the cause (average) | **1** | **3** |
+| Model calls (average, limit 25) | 11.7 | 18.3 |
+| Time (average) | 1m 37s | 1m 55s |
+
+**Each bug**
+
+| | `bug-2` with | `bug-2` without | `bug-3` with | `bug-3` without | `bug-5` with | `bug-5` without |
+|---|---|---|---|---|---|---|
+| Cause: right function | yes | yes | yes | yes | yes | yes |
+| Fix passes all tests | yes | yes | yes | yes | yes | yes |
+| Fix: right function | yes | yes | yes | yes | yes | yes |
+| Failing test in our dataset | other | yes | yes | yes | yes | yes |
+| Right commit | yes | hidden | yes | hidden | yes | hidden |
+| Lead turns to name the cause | 1 | 4 | 1 | 2 | 1 | 3 |
+| Model calls | 12 | 25 | 9 | 16 | 14 | 14 |
+| Time | 1m 05s | 2m 26s | 1m 42s | 1m 53s | 2m 04s | 1m 24s |
+
+- **Lead turns** were counted by hand from the saved steps: the first turn where the lead said what was wrong in the code, not just where to look.
+- **other**: it named a different test, which also fails because of this bug.
+- **"High" confidence** is only allowed if the fix passes the tests, so that row mostly checks our own code.
+
+With commits, the lead spotted the bad change in its first turn, and the helpers mostly confirmed it. Without them, it only named the cause after a helper had read the code. It still found all three, but `bug-2` used all 25 calls.
+
+### A fix can pass every test and still be wrong
+
+Without commits, the agent suggested this for `bug-2`:
+
+```diff
+-        return self.get_signature(key, value).startswith(sig)
++        return self.get_signature(key, value) == sig
+```
+
+All 297 tests pass, and our eval counts it as right. But the original code used `hmac.compare_digest(sig, ...)`. That takes the same time wherever the signatures differ, while `==` can stop at the first difference. An attacker who measures response times could use that to work out a valid signature.
+
+No test checks for this, so neither the tests, the eval nor "high" confidence noticed it. A person still has to review every fix.
+
+### Limits
+
+- **The model may already know this library.** `itsdangerous` is popular, and on `bug-5` the lead relied on how the library normally behaves.
+- **Failing tests are strong clues.** Every planted bug makes at least one test fail, and the lead sees the failing tests before it starts. Many real bugs have no failing test.
+- **It's a small test.** Only 3 bugs, each run once per setting. Another run could go differently.
+- **`bug-1` and `bug-4` are not part of the fair test.** We used them to build the fixes. In its first runs the agent got the cause of `bug-1` wrong, and its fix for `bug-4` broke 35 more tests. That led to shorter helper summaries, to testing every fix, and to showing the commits.
+
+### Future work
+
+- Test on code that the model has never seen.
+- Test on bugs without a failing test.
+- Add a reviewer step that compares the fix with the original code, to catch cases like `==` instead of `hmac.compare_digest`.
+
+To run this eval (up to 25 Groq calls per bug):
+
+```
+docker compose exec api python /evals/run_investigate_eval.py --bugs bug-2,bug-3,bug-5
+```
+
+Add `--no-commits` to hide the git history. The bug branches are not on GitHub yet, so this needs the local `devpilot-playground` folder next to this one.
