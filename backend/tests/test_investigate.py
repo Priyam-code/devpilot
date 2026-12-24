@@ -7,6 +7,7 @@ real. The sandbox and the embeddings are mocked. The repo is a real git repo.
 import json
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -21,6 +22,8 @@ from app.agents import model, workspace
 from app.agents.workspace import ToolProblem, open_workspace
 from app.main import app
 from app.sandbox import SandboxError, SandboxResult
+
+BACKEND = Path(__file__).parents[1]
 
 GOOD = "def is_old(age, limit):\n    return age > limit\n"
 BAD = "def is_old(age, limit):\n    return age > limit + 1\n"
@@ -274,7 +277,7 @@ def test_never_loads_the_anthropic_package():
         "build_lead(m, m, Workspace(Path('.')), None); "
         "sys.exit('anthropic' in sys.modules or 'google.genai' in sys.modules)"
     )
-    assert subprocess.run([sys.executable, "-c", code], cwd="/app").returncode == 0
+    assert subprocess.run([sys.executable, "-c", code], cwd=BACKEND).returncode == 0
 
 
 # Limits

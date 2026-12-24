@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import sys
 from functools import partial
 from types import SimpleNamespace
@@ -239,7 +240,7 @@ async def test_real_write_server_starts():
     server = StdioServerParameters(
         command=sys.executable,
         args=["-m", "github_mcp.write_server"],
-        env={"PYTHONPATH": "/mcp-servers"},
+        env={"PYTHONPATH": os.environ["PYTHONPATH"]},
     )
     async with Client(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}

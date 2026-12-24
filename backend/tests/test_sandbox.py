@@ -40,7 +40,9 @@ def no_leftovers():
     assert health == {"test_containers": 0}
 
 
-real = pytest.mark.usefixtures("no_leftovers")
+def real(test):
+    """Mark a test that starts real containers."""
+    return pytest.mark.docker(pytest.mark.usefixtures("no_leftovers")(test))
 
 
 def counts(result):

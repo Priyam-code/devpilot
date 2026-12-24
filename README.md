@@ -1,5 +1,7 @@
 # DevPilot
 
+[![Tests](https://github.com/Priyam-code/devpilot/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/Priyam-code/devpilot/actions/workflows/tests.yml)
+
 An AI engineering teammate for a Python codebase. It answers questions about a repo and cites the code it used.
 
 ## Phase 2 results
@@ -352,3 +354,21 @@ docker compose exec api python /evals/run_answer_eval.py --dry-run
 ```
 
 Leave out `--dry-run` to run the eval. It makes 10 Groq calls for each model and took about 4 and a half minutes, because Groq's limit per minute fits only one or two questions. The report prints every answer with a miss, because a right answer in other words can be missed too.
+
+## Phase 7: tests on every push
+
+A **GitHub Actions workflow** is a list of steps that GitHub runs by itself. Ours is [tests.yml](.github/workflows/tests.yml). On every push and pull request, GitHub starts an empty Linux computer, installs the requirements and runs the tests. The badge at the top shows the last result for `master`.
+
+- **No secrets, no real calls.** The keys are made up, and the addresses for Groq and Gemini lead nowhere. A test also fails if it tries to reach the internet, on your computer too.
+- **A temporary database.** GitHub starts an empty Postgres next to the tests and deletes it afterwards.
+- **The sandbox tests are left out**, because they start real Docker containers. So a green badge does not cover them. They have the mark `docker`, and they still run on your computer:
+
+```
+docker compose exec api pytest
+```
+
+To run the same tests as GitHub:
+
+```
+docker compose exec api pytest -m "not docker"
+```

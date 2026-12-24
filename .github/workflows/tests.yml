@@ -1,0 +1,67 @@
+# Runs the tests on GitHub's computers. The result is the badge in the README.
+name: Tests
+
+# When to run: on every push, and on every pull request.
+on: [push, pull_request]
+
+# The workflow may read the code, but not change anything on GitHub.
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    # Stops a test that hangs.
+    timeout-minutes: 10
+
+    # An empty database, only for this run. GitHub deletes it afterwards.
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: devpilot
+          POSTGRES_PASSWORD: devpilot
+          POSTGRES_DB: devpilot
+        ports:
+          - 5432:5432
+        # Waits until the database is ready before the steps start.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U devpilot -d devpilot"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    # The app needs these settings to start. None of them is a secret: the keys are
+    # made up, and nothing answers at the addresses for Groq and Gemini.
+    env:
+      DATABASE_URL: postgresql://devpilot:devpilot@localhost:5432/devpilot
+      GROQ_API_KEY: not-a-real-key
+      GROQ_BASE_URL: http://127.0.0.1:9
+      CHAT_MODEL: no-model
+      GEMINI_API_KEY: not-a-real-key
+      GEMINI_BASE_URL: http://127.0.0.1:9
+      EMBED_MODEL: no-model
+      PYTHONPATH: ${{ github.workspace }}/mcp-servers
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+        with:
+          # Don't leave GitHub's own token behind for the tests to find.
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          # Keeps the downloaded packages for the next run.
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install requirements
+        run: pip install -r backend/requirements.txt
+
+      # Leaves out the tests that start real Docker containers.
+      - name: Run the tests
+        working-directory: backend
+        run: python -m pytest -m "not docker"

@@ -1,8 +1,10 @@
 """Fixtures shared by several test files."""
 
 import gzip
+import ipaddress
 import json
 import os
+import socket
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -60,6 +62,43 @@ def keep_out_of_the_real_usage_table(request, monkeypatch):
     """Only tests that use the test database may record their fake model calls."""
     if "conn" not in request.fixturenames:
         monkeypatch.setattr(usage, "_record", lambda *args: None)
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Fail a test that tries to reach the internet, such as Groq or GitHub.
+
+    Doesn't see the programs that a test starts, or psycopg's own connections.
+    """
+    tried = []
+
+    def check(host):
+        host = host.decode() if isinstance(host, bytes) else host
+        try:
+            allowed = ipaddress.ip_address(host).is_private
+        except ValueError:
+            # Names without a dot are local, such as localhost and sandbox.
+            allowed = not host or "." not in host
+        if not allowed:
+            tried.append(host)
+            raise OSError(f"Tests may not use the internet: {host}")
+
+    look_up, connect = socket.getaddrinfo, socket.socket.connect
+
+    def guarded_look_up(host, *args, **kwargs):
+        check(host or "")
+        return look_up(host, *args, **kwargs)
+
+    def guarded_connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6):
+            check(address[0])
+        return connect(self, address)
+
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_look_up)
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    yield tried
+    # Checked here too, because the app may have handled the error.
+    assert not tried, f"The test tried to use the internet: {tried}"
 
 
 def vector(closeness):
