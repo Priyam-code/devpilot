@@ -33,6 +33,12 @@ Rules:
 
 Keep the answer short and in plain language."""
 
+# What is inside [ ], or inside the brackets that Groq's models like to use.
+BRACKETS = re.compile(r"[\[\u3010](.*?)[\]\u3011]", re.DOTALL)
+
+# A path or a name with its lines, such as "a.py:1-2" or "Signer.sign, lines 1-2".
+REFERENCE = re.compile(r"([\w./-]*\w)(?::|,?\s+lines?)\s*(\d+)(?:-(\d+))?")
+
 
 class RepoNotFound(Exception):
     """There is no repo with this id."""
@@ -97,9 +103,8 @@ def _ask(repo_id: int, question: str) -> Answer:
     answer = llm.chat(build_messages(question, chunks))
     if not answer.strip():
         raise llm.LLMError("The chat model returned an empty answer")
-    sources = [
-        Source(**asdict(chunk), cited=is_cited(chunk, answer)) for chunk in chunks
-    ]
+    cited = find_cited(chunks, answer)
+    sources = [Source(**asdict(chunk), cited=chunk in cited) for chunk in chunks]
     return Answer(answer, sources)
 
 
@@ -144,10 +149,46 @@ def _cut(chunk: SearchResult, max_chars: int) -> SearchResult:
     return replace(chunk, code="\n".join(kept), end_line=end_line)
 
 
-def is_cited(chunk: SearchResult, answer: str) -> bool:
-    """Return True if the answer contains the chunk's label."""
-    # Models sometimes write a different dash character in a line range.
-    answer = re.sub("[\u2010-\u2015\u2212]", "-", answer)
+def find_cited(chunks: list[SearchResult], answer: str) -> set[SearchResult]:
+    """Find the chunks that the answer cites, also if a label isn't quite right."""
+    cited = {chunk for chunk in chunks if has_exact_label(chunk, answer)}
+    for text in BRACKETS.findall(_plain_dashes(answer)):
+        for name, start, end in REFERENCE.findall(text):
+            cited |= _find_near_miss(chunks, name, int(start), int(end or start))
+    return cited
+
+
+def _find_near_miss(
+    chunks: list[SearchResult], name: str, start: int, end: int
+) -> set[SearchResult]:
+    """Accept a path without its first folders, a symbol's name, or fewer lines.
+
+    Returns nothing if the name fits two files, because then it's only a guess.
+    """
+    named = [
+        chunk
+        for chunk in chunks
+        if name in (chunk.file_path, chunk.symbol_name)
+        or chunk.file_path.endswith(f"/{name}")
+    ]
+    fits = [c for c in named if (c.start_line, c.end_line) == (start, end)]
+    if not fits:
+        around = [c for c in named if c.start_line <= start <= end <= c.end_line]
+        # A method's lines are also in its class. The smallest chunk says the most.
+        size = min((c.end_line - c.start_line for c in around), default=0)
+        if len({c.file_path for c in around}) == 1:
+            fits = [c for c in around if c.end_line - c.start_line == size]
+    return set(fits) if len({c.file_path for c in fits}) == 1 else set()
+
+
+def _plain_dashes(text: str) -> str:
+    """Models sometimes write a different dash character in a line range."""
+    return re.sub("[\u2010-\u2015\u2212]", "-", text)
+
+
+def has_exact_label(chunk: SearchResult, answer: str) -> bool:
+    """Return True if the answer contains the chunk's label, as the prompt asks."""
+    answer = _plain_dashes(answer)
     # The surrounding checks stop "db.py:1-2" matching inside "app/db.py:1-23".
     return bool(re.search(rf"(?<![\w./-]){re.escape(chunk.label)}(?!\d)", answer))
 

@@ -234,6 +234,10 @@ def test_cutting_a_chunk_with_left_out_lines_keeps_its_range(monkeypatch):
 # matching citations
 
 
+def cited_labels(chunks, text):
+    return sorted(chunk.label for chunk in answer.find_cited(chunks, text))
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -245,5 +249,77 @@ def test_cutting_a_chunk_with_left_out_lines_keeps_its_range(monkeypatch):
         ("Yes [app/a.py]", False),
     ],
 )
-def test_is_cited(text, expected):
-    assert answer.is_cited(result("a\nb"), text) is expected
+def test_exact_citations(text, expected):
+    chunk = result("a\nb")
+    assert answer.has_exact_label(chunk, text) is expected
+    assert cited_labels([chunk], text) == (["app/a.py:1-2"] if expected else [])
+
+
+SIGNER = "src/itsdangerous/signer.py"
+CHUNKS = [
+    SearchResult(SIGNER, "Signer", 76, 266, "class Signer: ..."),
+    SearchResult(SIGNER, "Signer.secret_key", 175, 180, "def secret_key(self): ..."),
+    SearchResult(SIGNER, "Signer.derive_key", 182, 213, "def derive_key(self): ..."),
+    SearchResult(SIGNER, "Signer.verify_signature", 227, 242, "def verify_signature..."),
+    SearchResult("src/itsdangerous/timed.py", "TimedSerializer.loads", 185, 220, "def loads"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # Real answers from the eval
+        ("[itsdangerous/signer.py:182-213]", [f"{SIGNER}:182-213"]),
+        (
+            "[Signer.verify_signature:227-242] [Signer.secret_key:175-180]",
+            [f"{SIGNER}:175-180", f"{SIGNER}:227-242"],
+        ),
+        (
+            "[TimedSerializer.loads, lines 200\u2011205]",
+            ["src/itsdangerous/timed.py:185-220"],
+        ),
+        # Other ways to write the same
+        ("\u3010signer.py:182-213\u3011", [f"{SIGNER}:182-213"]),
+        ("[Signer.derive_key line 190]", [f"{SIGNER}:182-213"]),
+        ("[`Signer.derive_key:182-213`]", [f"{SIGNER}:182-213"]),
+        # Also inside the class, but the method is the better match
+        (f"[{SIGNER}:230-235]", [f"{SIGNER}:227-242"]),
+        # Only the class has all of these lines
+        (f"[{SIGNER}:180-230]", [f"{SIGNER}:76-266"]),
+    ],
+)
+def test_near_misses_are_accepted(text, expected):
+    assert cited_labels(CHUNKS, f"It is so. {text}") == expected
+    assert not any(answer.has_exact_label(chunk, text) for chunk in CHUNKS)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Signer.derive_key:182-213",  # Not in brackets
+        "[Signer.derive_key]",  # No lines
+        "[Signer.derive_key:182-300]",  # More lines than any chunk has
+        "[Signer.derive_key:213-182]",
+        "[derive_key:182-213]",  # Could be a method of any class
+        "[other/signer.py:182-213]",
+        "[igner.py:182-213]",
+        "[Signer.sign:222-225]",  # Real code, but it was not sent to the model
+        "[182-213]",
+        "x[182:213]",
+    ],
+)
+def test_unclear_citations_are_refused(text):
+    assert cited_labels(CHUNKS, text) == []
+
+
+@pytest.mark.parametrize("lines", ["1-2", "1-1"])
+def test_a_citation_that_fits_two_files_is_refused(lines):
+    chunks = [result("a\nb", path="one/a.py"), result("a\nb", path="two/a.py")]
+    assert cited_labels(chunks, f"[a.py:{lines}]") == []
+    assert cited_labels(chunks, f"[one/a.py:{lines}]") == ["one/a.py:1-2"]
+
+
+def test_ask_marks_a_near_miss_as_cited(repo_id, chat):
+    chat.return_value = "It reads the environment [near, lines 1-2]."
+    cited = {s["symbol_name"]: s["cited"] for s in post_ask(repo_id).json()["sources"]}
+    assert cited == {"near": True, "far": False}

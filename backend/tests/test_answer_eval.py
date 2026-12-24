@@ -122,6 +122,17 @@ def test_saved_answers_are_not_used_and_none_are_saved(dataset, models, conn, se
     ]
 
 
+def test_shows_if_the_form_was_exact(dataset, models, capsys):
+    models.replies = [VECTOR, says(GOOD), says("`load` calls parse. [a.py:1-2]")]
+
+    scores = saved(run())["scores"]
+
+    assert (scores["big"]["cited_file"], scores["big"]["exact_form"]) == (1.0, 1.0)
+    assert (scores["small"]["cited_file"], scores["small"]["exact_form"]) == (1.0, 0.0)
+    assert scores["small"]["all_right"] == 1.0
+    assert "in exact form" in capsys.readouterr().out
+
+
 def test_dry_run_makes_no_calls(dataset, models, capsys):
     assert run(dry_run=True) is None
     assert models.requests == []
@@ -197,7 +208,7 @@ def test_a_longer_name_is_not_the_same_fact():
 
 
 def test_only_a_real_citation_counts():
-    source = SimpleNamespace(file_path="app/a.py", cited=False)
+    source = SimpleNamespace(file_path="app/a.py", label="app/a.py:1-2", cited=False)
     answered = SimpleNamespace(answer="See app/a.py: parse", sources=[source])
     judged = evals.judge(evals.Question(**ROW), answered)
     assert judged["cited_expected_file"] is False

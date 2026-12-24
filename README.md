@@ -313,9 +313,10 @@ We asked two models the same 10 questions from the Phase 2 test set, without usi
 
 | | `openai/gpt-oss-120b` | `openai/gpt-oss-20b` |
 |---|---|---|
-| Cited the expected file | 9 of 10 | 8 of 10 |
+| Cited the expected file | 10 of 10 | 10 of 10 |
+| Copied the citation exactly | 9 of 10 | 8 of 10 |
 | Mentioned the key facts | all | all |
-| Everything right | 9 of 10 | 8 of 10 |
+| Right file and all key facts | 10 of 10 | 10 of 10 |
 | Tokens per question (average) | 3,306 | 3,334 |
 | Time of the model call (average) | 1.09s | 0.91s |
 | Slowest answer | 1.77s | 1.21s |
@@ -324,14 +325,23 @@ We asked two models the same 10 questions from the Phase 2 test set, without usi
 
 - The smaller model saves no tokens, and only 0.18 seconds per answer.
 - Both have the same daily limits on the free plan, and the investigator's helpers already use the smaller one.
-- The score did not decide it. One question of difference is too small to mean much.
+- The score did not decide it. One exact citation of difference is too small to mean much.
 
 **The scores are simple text checks**, not another model:
 
-- **Cited the expected file:** did the answer cite the file that has the answer?
+- **Cited the expected file:** did the answer cite the file that has the answer, in any form that `/ask` understands?
+- **Copied the citation exactly:** the same, but only in the form that the prompt asks for.
 - **Key facts:** did it mention the 1 or 2 facts that a good answer needs? Each fact has several accepted spellings.
 
-**What went wrong.** All 3 misses named the right function but wrote the citation in the wrong form, such as `[Signer.verify_signature:227-242]` instead of `[src/itsdangerous/signer.py:227-242]`. Our code can't match those, so in the app those sources show `"cited": false`.
+**What the eval found.** Three answers named the right code but wrote the citation in another form, so `/ask` showed those sources as `"cited": false`. Now it also accepts a citation in brackets if:
+
+- the first folders are missing: `[itsdangerous/signer.py:182-213]`
+- it has the function's name instead of the path: `[Signer.verify_signature:227-242]`
+- it gives only some of the lines: `[TimedSerializer.loads, lines 200-205]`
+
+It must still point to code that the model was given. Without line numbers, or if it fits two files, it doesn't count.
+
+The table shows the scores after this fix, worked out again from the same 20 saved answers. The [results file](evals/results/2026-12-24_090225_answers.json) has the scores from before it: 9 of 10 and 8 of 10. The new rules were made from these same answers, so new questions are needed to see how well they work in general.
 
 **Limits.** It's only 10 questions about one small repo, each asked once. Both models got every key fact, so the facts were too easy to show a difference.
 

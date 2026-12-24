@@ -7,9 +7,11 @@ to run the eval. Each model makes one Groq call per question, and saved answers 
 not used. By default it compares CHAT_MODEL with SUBAGENT_MODEL.
 
 The scores are simple text checks, so no other model is needed:
-  cited file  the share of answers that cite the expected file
+  cited file  the share of answers that cite the expected file, in any form that
+              /ask understands
+  exact form  the same, but only if the label was copied exactly
   key facts   the share of key facts that were mentioned
-  all right   the share of answers that got everything
+  all right   the share of answers with the cited file and every key fact
 
 A fact has several spellings, and any of them counts. A right answer in other words
 can still be missed, so read the answers behind the misses that the report shows.
@@ -31,7 +33,7 @@ from app import usage
 from app.config import get_settings
 from app.db import connect
 from app.llm import LLMError, safe_message
-from app.retrieval.answer import Answer, ask
+from app.retrieval.answer import Answer, ask, has_exact_label
 from app.retrieval.search import embed_questions
 
 # The name of these calls in GET /usage.
@@ -105,6 +107,11 @@ def judge(question: Question, answer: Answer) -> dict:
     cited = sorted({source.file_path for source in answer.sources if source.cited})
     return {
         "cited_expected_file": question.expected_file in cited,
+        "cited_in_exact_form": any(
+            source.file_path == question.expected_file
+            and has_exact_label(source, answer.answer)
+            for source in answer.sources
+        ),
         "cited_files": cited,
         "facts_found": [mentions(answer.answer, fact) for fact in question.facts],
         "answer": answer.answer,
@@ -167,6 +174,7 @@ def score(results: list[dict]) -> dict:
     return {
         "questions": len(results),
         "cited_file": average([result["cited_expected_file"] for result in results]),
+        "exact_form": average([result["cited_in_exact_form"] for result in results]),
         "key_facts": average(facts),
         "all_right": average([is_all_right(result) for result in results]),
         "average_tokens": average([result["tokens"] for result in results]),
@@ -189,6 +197,7 @@ def print_report(run: dict) -> None:
     print(f"{'':<18}" + "".join(f"{model:>{width}}" for model in models))
     for name, key in (
         ("cited file", "cited_file"),
+        ("  in exact form", "exact_form"),
         ("key facts", "key_facts"),
         ("all right", "all_right"),
         ("tokens, average", "average_tokens"),
