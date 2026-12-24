@@ -1,18 +1,27 @@
 """Fixtures shared by several test files."""
 
+import gzip
 import json
 import os
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
+# Turns tracing off for every test, even if .env has real keys. This has to come
+# before anything reads the settings.
+os.environ |= dict.fromkeys(
+    ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL"], ""
+)
+
 import psycopg
 import pytest
+from fakes import KEY
 from pgvector import Vector
 from psycopg.conninfo import make_conninfo
 from pydantic import SecretStr
 
-from app import db
+from app import db, tracing
 from app.config import get_settings
 
 # Set TEST_DB_SUFFIX to run several groups of tests at once, each with its own database.
@@ -96,5 +105,93 @@ def groq():
     threading.Thread(target=server.serve_forever, args=[0.01], daemon=True).start()
     fake.url = f"http://127.0.0.1:{server.server_port}/v1"
     yield fake
+    server.shutdown()
+    server.server_close()
+
+
+class FakeLangfuse:
+    """Collects what would have been sent to Langfuse."""
+
+    def __init__(self):
+        self.sent: list[bytes] = []
+
+    @property
+    def text(self) -> str:
+        """Everything that was sent, to search for secrets."""
+        tracing.flush()
+        return b"".join(self.sent).decode("utf-8", "replace")
+
+    @property
+    def spans(self) -> list[SimpleNamespace]:
+        """All steps, in the order they started. depth 0 is the whole request."""
+        from opentelemetry.proto.collector.trace.v1 import trace_service_pb2
+
+        tracing.flush()
+        found = []
+        for body in self.sent:
+            request = trace_service_pb2.ExportTraceServiceRequest.FromString(body)
+            for resource in request.resource_spans:
+                for scope in resource.scope_spans:
+                    found += scope.spans
+        parents = {span.span_id: span.parent_span_id for span in found}
+
+        def depth(span_id):
+            parent = parents[span_id]
+            return 1 + depth(parent) if parent in parents else 0
+
+        return [
+            SimpleNamespace(
+                name=span.name,
+                depth=depth(span.span_id),
+                trace=span.trace_id,
+                data={
+                    item.key.removeprefix("langfuse."): (
+                        [part.string_value for part in item.value.array_value.values]
+                        or item.value.string_value
+                    )
+                    for item in span.attributes
+                },
+            )
+            for span in sorted(found, key=lambda span: span.start_time_unix_nano)
+        ]
+
+    @property
+    def tree(self) -> list[str]:
+        return ["  " * span.depth + span.name for span in self.spans]
+
+
+@pytest.fixture
+def langfuse(monkeypatch):
+    """Turns tracing on, but sends it to a small web server on this machine."""
+    fake = FakeLangfuse()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["content-length"]))
+            if self.headers.get("content-encoding") == "gzip":
+                body = gzip.decompress(body)
+            fake.sent.append(body)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, args=[0.01], daemon=True).start()
+    settings = SimpleNamespace(
+        # Langfuse reuses its client for the same key, so each test gets its own.
+        langfuse_public_key=SecretStr(f"pk-lf-{uuid.uuid4()}"),
+        langfuse_secret_key=SecretStr("sk-lf-fake-secret"),
+        langfuse_base_url=f"http://127.0.0.1:{server.server_port}",
+        groq_api_key=SecretStr(KEY),
+        chat_model="lead-model",
+        subagent_model="helper-model",
+    )
+    monkeypatch.setattr(tracing, "get_settings", lambda: settings)
+    tracing._client.cache_clear()
+    yield fake
+    tracing._client().shutdown()
+    tracing._client.cache_clear()
     server.shutdown()
     server.server_close()

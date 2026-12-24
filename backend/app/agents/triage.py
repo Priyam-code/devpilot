@@ -27,6 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from openai import BadRequestError, OpenAIError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from app import tracing
 from app.agents.model import chat_model
 from app.agents.runs import Run, Step
 from app.agents.tools import Toolbox, ToolResult, cut, open_toolbox
@@ -152,6 +153,18 @@ class State(TypedDict):
 def triage(repo: str, issue_number: int) -> TriageResult:
     """Triage one GitHub issue of an ingested repo, given as owner/name."""
     repo_id = find_repo(repo)
+    with tracing.trace(
+        "/triage", repo, ["chat_model"], input={"issue": issue_number}
+    ) as step:
+        done = _triage(repo, repo_id, issue_number)
+        # The number of the run in our own database, to find its saved steps.
+        step.update(
+            output=done.result.model_dump(), metadata={"triage_run": done.run_id}
+        )
+    return done
+
+
+def _triage(repo: str, repo_id: int, issue_number: int) -> TriageResult:
     run = Run(repo_id, issue_number)
     try:
         result = asyncio.run(_investigate(repo, repo_id, issue_number, run))
@@ -184,7 +197,11 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, run: Run, issue_number: 
     async def use_tool(step: int, name: str, args: dict) -> ToolResult:
         """Run one tool, saving the call and its full result."""
         run.save(step, "tool_call", json.dumps(args, ensure_ascii=False), name)
-        result = await toolbox.call(name, args)
+        with tracing.span(name, "tool", input=args) as traced:
+            result = await toolbox.call(name, args)
+            traced.update(
+                output=result.text, error=result.text if result.is_error else None
+            )
         run.save(step, "error" if result.is_error else "tool_result", result.text, name)
         if result.is_error and step == 0:
             raise IssueUnavailable(f"Could not read issue {issue_number}: {result.text}")
@@ -285,9 +302,16 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, run: Run, issue_number: 
     def after_answer(state: State) -> str:
         return END if state["result"] else "answer"
 
+    def traced_node(node):
+        async def run_node(state: State) -> dict:
+            with tracing.span(node.__name__):
+                return await node(state)
+
+        return run_node
+
     graph = StateGraph(State)
     for node in (read_issue, think, use_tools, answer):
-        graph.add_node(node.__name__, node)
+        graph.add_node(node.__name__, traced_node(node))
     graph.add_edge(START, "read_issue")
     graph.add_edge("read_issue", "think")
     graph.add_conditional_edges("think", after_think, ["think", "use_tools", "answer"])

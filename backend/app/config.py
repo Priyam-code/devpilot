@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     github_write_token: SecretStr = SecretStr("")
     write_allowed_repos: str = ""
 
+    # Tracing is off unless all three are set. See tracing.py.
+    langfuse_public_key: SecretStr = SecretStr("")
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_base_url: str = ""
+
     # Where tests run. "sandbox" is the service name in docker-compose.yml.
     sandbox_url: str = "http://sandbox:9000"
 

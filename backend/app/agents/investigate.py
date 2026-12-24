@@ -47,6 +47,7 @@ from langchain_core.tools import tool
 from openai import BadRequestError, OpenAIError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from app import tracing
 from app.agents.model import chat_model, subagent_model
 from app.agents.runs import StepKind
 from app.agents.triage import (
@@ -466,40 +467,60 @@ class Investigation:
         """Run one tool, saving the call and its result."""
         call = _with_our_names(request.tool_call)
         request = request.override(tool_call=call)
-        name, args = call["name"], json.dumps(call["args"], ensure_ascii=False)
-        if name == "task" and agent == LEAD:
-            with self._job_lock:
-                self.save(agent, "tool_call", args, name)
-                if self.calls_left < 1:
-                    return self._refuse(agent, call, "No turns are left for helpers")
-                self.jobs += 1
-                self._job = Job()
-                result = handler(request)
-                if isinstance(result, ToolMessage) and result.status == "error":
-                    self.save(agent, "error", result.text, name)
-                return result
-        with self._tool_lock:
-            self.save(agent, "tool_call", args, name)
-            if agent == LEAD:
-                return handler(request)
-            known = request.tool.args if request.tool else {}
-            repeat = f"{name} {args}" in self._job.done
-            self._job.repeats.append(repeat)
-            if repeat:
-                return self._refuse(agent, call, "You already did this")
-            if unknown := [option for option in call["args"] if option not in known]:
-                if request.tool:
-                    text = f"{name} has no option called {', '.join(unknown)}"
-                    return self._refuse(agent, call, text)
-            try:
-                result = handler(request)
-            except ToolProblem as exc:
-                return self._refuse(agent, call, str(exc))
-            failed = result.status == "error"
-            if not failed:
-                self._job.done.add(f"{name} {args}")
-            self.save(agent, "error" if failed else "tool_result", result.text, name)
+        is_job = call["name"] == "task" and agent == LEAD
+        if is_job:
+            lock, run, kind = self._job_lock, self._run_job, "agent"
+            name = call["args"].get("subagent_type") or "task"
+        else:
+            lock, run, kind, name = self._tool_lock, self._run_tool, "tool", call["name"]
+        # The span starts after the wait for the lock, so it shows the real time.
+        with lock, tracing.span(name, kind, input=call["args"]) as step:
+            result = run(agent, request, handler)
+            if isinstance(result, ToolMessage):
+                failed = result.status == "error"
+                step.update(output=result.text, error=result.text if failed else None)
+            else:
+                # deepagents puts a helper's answer inside a Command.
+                step.update(output=lambda: result.update["messages"][-1].text)
             return result
+
+    def _run_job(self, agent: str, request: ToolCallRequest, handler):
+        """Let a helper do one job for the lead."""
+        call = request.tool_call
+        self.save(agent, "tool_call", _args(call), call["name"])
+        if self.calls_left < 1:
+            return self._refuse(agent, call, "No turns are left for helpers")
+        self.jobs += 1
+        self._job = Job()
+        result = handler(request)
+        if isinstance(result, ToolMessage) and result.status == "error":
+            self.save(agent, "error", result.text, call["name"])
+        return result
+
+    def _run_tool(self, agent: str, request: ToolCallRequest, handler):
+        call = request.tool_call
+        name, args = call["name"], _args(call)
+        self.save(agent, "tool_call", args, name)
+        if agent == LEAD:
+            return handler(request)
+        known = request.tool.args if request.tool else {}
+        repeat = f"{name} {args}" in self._job.done
+        self._job.repeats.append(repeat)
+        if repeat:
+            return self._refuse(agent, call, "You already did this")
+        if unknown := [option for option in call["args"] if option not in known]:
+            if request.tool:
+                text = f"{name} has no option called {', '.join(unknown)}"
+                return self._refuse(agent, call, text)
+        try:
+            result = handler(request)
+        except ToolProblem as exc:
+            return self._refuse(agent, call, str(exc))
+        failed = result.status == "error"
+        if not failed:
+            self._job.done.add(f"{name} {args}")
+        self.save(agent, "error" if failed else "tool_result", result.text, name)
+        return result
 
     def _turns_left(self, agent: str) -> int:
         if agent == LEAD:
@@ -605,6 +626,23 @@ def investigate(
     With show_commits=False the agents see no history at all. The eval uses this to
     measure how much they find without it.
     """
+    with tracing.trace(
+        "/investigate",
+        repo,
+        ["chat_model", "subagent_model"],
+        input={"branch": branch, "bug_report": bug_report},
+    ) as step:
+        done = _investigate(repo, branch, bug_report, commits, show_commits)
+        # The number in our own database, to find the saved steps.
+        step.update(
+            output=done.report_md, metadata={"investigation": done.investigation_id}
+        )
+    return done
+
+
+def _investigate(
+    repo: str, branch: str, bug_report: str, commits: int, show_commits: bool
+) -> InvestigationResult:
     with open_workspace(repo, branch, commits) as workspace:
         run = Investigation(repo, branch, bug_report, workspace)
         try:
@@ -617,12 +655,14 @@ def investigate(
             lead_model = chat_model()
             helper_model = subagent_model()
             lead = build_lead(lead_model, helper_model, workspace, run, show_commits)
-            state = lead.invoke(
-                {"messages": [HumanMessage("\n\n".join(start))]},
-                # Our own limits stop it much earlier.
-                {"recursion_limit": 200},
-            )
-            report = write_report(lead_model, state["messages"], workspace, run)
+            with tracing.span(LEAD, "agent"):
+                state = lead.invoke(
+                    {"messages": [HumanMessage("\n\n".join(start))]},
+                    # Our own limits stop it much earlier.
+                    {"recursion_limit": 200},
+                )
+            with tracing.span("write report"):
+                report = write_report(lead_model, state["messages"], workspace, run)
         except (OpenAIError, LLMError) as exc:
             run.fail(safe_message(exc))
             message = f"Investigation {run.id} failed: {safe_message(exc)}"
@@ -642,7 +682,9 @@ def run_first_tests(workspace: Workspace, run: Investigation) -> str:
     """Run all tests before the lead starts. This needs no model calls."""
     run.save(FIRST_TESTS, "tool_call", "{}", "run_tests")
     try:
-        result = workspace.run_tests()
+        with tracing.span("run all tests") as step:
+            result = workspace.run_tests()
+            step.update(output=result)
     except ToolProblem as exc:
         run.save(FIRST_TESTS, "error", str(exc), "run_tests")
         return f"The tests could not be run: {exc}"
@@ -888,7 +930,9 @@ def try_fix(
     if before is None:
         return None
     try:
-        after = workspace.test_with(files)
+        with tracing.span("test the fix") as step:
+            after = workspace.test_with(files)
+            step.update(output=f"{after.failed} failed, {after.passed} passed")
     except ToolProblem:
         return None
     failed_before = before.failed + before.errors
@@ -1145,6 +1189,10 @@ def _quote(
         "\n".join([file, *(shown for _, shown in sorted(numbers.items()))])
         for file, numbers in picked.items()
     )
+
+
+def _args(call: dict) -> str:
+    return json.dumps(call["args"], ensure_ascii=False)
 
 
 def _with_our_names(call: dict) -> dict:

@@ -544,3 +544,54 @@ async def test_real_server_starts_and_errors_are_not_wrapped(monkeypatch):
             result = await toolbox.call("get_issue", {"number": 1})
             assert result == tools.ToolResult("GITHUB_TOKEN is not set in .env", True)
             raise llm.LLMError("from inside")
+
+
+# tracing
+
+
+def test_trace_shows_every_step(repo_id, groq, langfuse):
+    groq.replies = [SEARCH, OTHER_SEARCH, SEARCH, final()]
+
+    assert post().status_code == 200
+
+    assert langfuse.tree == [
+        "/triage",
+        "  read_issue",
+        "    get_issue",
+        "  think",
+        "    chat",
+        "  use_tools",
+        "    search_code",
+        "  think",
+        "    chat",
+        "  use_tools",
+        "    search_code",
+        "  think",
+        "    chat",
+        "  use_tools",
+        "    search_code",
+        "  answer",
+        "    chat",
+    ]
+    assert len({span.trace for span in langfuse.spans}) == 1
+    root = langfuse.spans[0].data
+    assert root["trace.tags"] == ["endpoint:/triage", "repo:ada/demo", "model:lead-model"]
+    assert json.loads(root["observation.output"])["label"] == "bug"
+    # The third search was a repeat, so it shows as an error.
+    searches = [span.data for span in langfuse.spans if span.name == "search_code"]
+    assert "observation.level" not in searches[0]
+    assert searches[2]["observation.level"] == "ERROR"
+    assert searches[2]["observation.status_message"] == "You already did this search"
+
+
+def test_trace_of_a_failed_run_has_the_error_but_no_key(repo_id, groq, langfuse):
+    groq.replies = [error(401, "invalid_api_key")]
+
+    assert post().status_code == 502
+
+    root, chat = langfuse.spans[0], langfuse.spans[-1]
+    assert (root.name, chat.name) == ("/triage", "chat")
+    for span in (root, chat):
+        assert span.data["observation.level"] == "ERROR"
+        assert "removed]" in span.data["observation.status_message"]
+    assert KEY not in langfuse.text

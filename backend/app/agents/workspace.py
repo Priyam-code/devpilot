@@ -18,6 +18,7 @@ from pathlib import Path
 
 from openai import OpenAIError
 
+from app import tracing
 from app.config import get_settings
 from app.db import connect
 from app.ingest.chunker import Chunk, chunk_file
@@ -257,22 +258,23 @@ def open_workspace(
     with tempfile.TemporaryDirectory(prefix="investigate_") as parent:
         folder = Path(parent, "repo")
         try:
-            _git(
-                "clone",
-                "--quiet",
-                # Only this branch, so the names of other branches never show up.
-                "--single-branch",
-                "--no-tags",
-                f"--branch={branch}",
-                # One more than is shown, so the oldest one still has a diff.
-                f"--depth={MAX_COMMITS + 1}",
-                # Links become plain files, so they can't point outside the repo.
-                "--config=core.symlinks=false",
-                "--",
-                source,
-                str(folder),
-                protocol=protocol,
-            )
+            with tracing.span("copy branch"):
+                _git(
+                    "clone",
+                    "--quiet",
+                    # Only this branch, so the names of other branches never show up.
+                    "--single-branch",
+                    "--no-tags",
+                    f"--branch={branch}",
+                    # One more than is shown, so the oldest one still has a diff.
+                    f"--depth={MAX_COMMITS + 1}",
+                    # Links become plain files, so they can't point outside the repo.
+                    "--config=core.symlinks=false",
+                    "--",
+                    source,
+                    str(folder),
+                    protocol=protocol,
+                )
         except subprocess.CalledProcessError as exc:
             raise BranchUnavailable(
                 f"Could not copy branch {branch} of {repo}: {exc.stderr.strip()[-300:]}"

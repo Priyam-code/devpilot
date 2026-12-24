@@ -214,3 +214,35 @@ docker compose exec api python /evals/run_investigate_eval.py --bugs bug-2,bug-3
 ```
 
 Add `--no-commits` to hide the git history. The bug branches are not on GitHub yet, so this needs the local `devpilot-playground` folder next to this one.
+
+## Phase 6: tracing with Langfuse
+
+A **trace** is the story of one request. A **span** is one step in it, with a start, an end and a result. Together they show where the time and tokens went:
+
+```
+/investigate
+├─ copy branch
+├─ run all tests
+├─ lead
+│  ├─ chat                (model, tokens, time)
+│  ├─ code_searcher
+│  │  ├─ chat
+│  │  └─ search_code
+│  └─ chat
+└─ write report
+   ├─ chat
+   └─ test the fix
+```
+
+`/ask`, `/triage` and `/investigate` each make one trace per request, also when an eval runs them. You can filter by the tags `endpoint:`, `repo:` and `model:`. Other model calls, such as embedding a new repo, show up on their own without these tags.
+
+**To turn it on:** create a free project on [Langfuse](https://langfuse.com), put its two keys and its web address in `.env` (see `.env.example`), and run `docker compose up -d`. If one of the three is missing, tracing is off and the app works as usual.
+
+**Good to know**
+
+- **Your data goes to Langfuse.** Traces contain questions, issue texts, code and answers, so think twice before using it with private code.
+- **Keys and tokens are removed first**, also from error messages. A secret written in an unusual way could still get through. Long hex codes, such as full commit ids, are removed too.
+- **One key does show up:** Langfuse's own package adds its public key to every step. That key only names your project. The secret key is never in a trace.
+- **The time of a model call includes waiting** for the free rate limits. Retries that worked are not shown separately.
+- **Embedding calls have no token counts**, because Gemini didn't send any when we tried it.
+- **Tests never send anything**, even if `.env` has real keys. They use a fake Langfuse.

@@ -26,6 +26,7 @@ def says(content=None, reasoning=None, calls=()):
         "created": 1,
         "model": "chat-model",
         "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
     }
 
 

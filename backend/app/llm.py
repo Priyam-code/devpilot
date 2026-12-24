@@ -14,6 +14,7 @@ from typing import TypeVar
 from openai import OpenAI, OpenAIError, RateLimitError
 from openai.types.chat import ChatCompletionMessageParam
 
+from app import tracing
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -73,8 +74,11 @@ def chat(messages: list[ChatCompletionMessageParam]) -> str:
 def _chat(
     client: OpenAI, model: str, messages: list[ChatCompletionMessageParam]
 ) -> str:
-    response = client.chat.completions.create(model=model, messages=messages)
-    return response.choices[0].message.content or ""
+    with tracing.span("chat", "generation", model=model, input=messages) as step:
+        response = client.chat.completions.create(model=model, messages=messages)
+        text = response.choices[0].message.content or ""
+        step.update(output=text, usage=getattr(response, "usage", None))
+    return text
 
 
 def embed(texts: list[str]) -> list[list[float]]:
@@ -88,18 +92,22 @@ def embed(texts: list[str]) -> list[list[float]]:
 
 def _embed_batch(client: OpenAI, texts: list[str], max_tries: int) -> list[list[float]]:
     model = _require("EMBED_MODEL", get_settings().embed_model)
-    response = _retry_on_429(
-        lambda: client.embeddings.create(
-            model=model,
-            input=texts,
-            dimensions=EMBED_DIMENSIONS,
-            encoding_format="float",
-        ),
-        max_tries,
-    )
-    # A missing vector would silently pair the rest with the wrong texts.
-    if len(response.data) != len(texts):
-        raise LLMError(f"Sent {len(texts)} texts but got {len(response.data)} vectors")
+    with tracing.span("embed", "embedding", model=model, input=texts) as step:
+        response = _retry_on_429(
+            lambda: client.embeddings.create(
+                model=model,
+                input=texts,
+                dimensions=EMBED_DIMENSIONS,
+                encoding_format="float",
+            ),
+            max_tries,
+        )
+        count = len(response.data)
+        # The numbers themselves would only fill up the trace.
+        step.update(output=f"{count} vectors", usage=getattr(response, "usage", None))
+        # A missing vector would silently pair the rest with the wrong texts.
+        if count != len(texts):
+            raise LLMError(f"Sent {len(texts)} texts but got {count} vectors")
     return [_normalize(item.embedding) for item in response.data]
 
 

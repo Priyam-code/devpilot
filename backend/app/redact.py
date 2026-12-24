@@ -25,7 +25,7 @@ PATTERNS = re.compile(
             r"\bgithub_pat_[A-Za-z0-9_]{16,}",  # GitHub, fine-grained
             r"\bgsk_[A-Za-z0-9]{16,}",  # Groq
             r"\bAIza[A-Za-z0-9_-]{16,}",  # Google
-            r"\bsk-[A-Za-z0-9_-]{16,}",  # OpenAI and others
+            r"\b[ps]k-[A-Za-z0-9_-]{16,}",  # OpenAI, Langfuse and others
             r"\bAKIA[A-Z0-9]{16}\b",  # AWS
             r"\bxox[a-z]-[A-Za-z0-9-]{10,}",  # Slack
             r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?",  # JWT

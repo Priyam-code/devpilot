@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from openai import OpenAIError
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import approvals
+from app import approvals, tracing
 from app.agents.investigate import (
     InvestigationFailed,
     InvestigationResult,
@@ -38,9 +38,10 @@ from app.retrieval.answer import Answer, RepoNotFound, RepoNotReady, ask
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """FastAPI runs the part before "yield" once, when the server starts."""
+    """FastAPI runs the part before "yield" at the start, and the rest at the end."""
     init_db()
     yield
+    tracing.flush()
 
 
 app = FastAPI(title="DevPilot", lifespan=lifespan)

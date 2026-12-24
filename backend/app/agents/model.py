@@ -1,8 +1,10 @@
 """The chat model for agents: LangChain's OpenAI client, pointed at Groq."""
 
+from langchain_core.messages import convert_to_openai_messages
 from langchain_core.outputs import ChatResult
 from langchain_openai import ChatOpenAI
 
+from app import tracing
 from app.config import get_settings
 from app.llm import REQUEST_TIMEOUT_SECONDS, LLMError
 
@@ -12,10 +14,29 @@ MAX_RETRIES = 4
 
 
 class GroqChat(ChatOpenAI):
-    """Keeps the model's thoughts, which LangChain otherwise throws away.
+    """Traces every call, and keeps the model's thoughts.
 
-    Groq sends them in a "reasoning" field that OpenAI's own API doesn't have.
+    LangChain otherwise throws the thoughts away. Groq sends them in a "reasoning"
+    field that OpenAI's own API doesn't have.
     """
+
+    def _generate(self, messages, *args, **kwargs) -> ChatResult:
+        with tracing.span(
+            "chat",
+            "generation",
+            model=self.model_name,
+            input=lambda: convert_to_openai_messages(messages),
+        ) as step:
+            result = super()._generate(messages, *args, **kwargs)
+            reply = result.generations[0].message
+            step.update(
+                output=lambda: {
+                    **convert_to_openai_messages(reply),
+                    "reasoning": reply.additional_kwargs["reasoning"],
+                },
+                usage=(result.llm_output or {}).get("token_usage"),
+            )
+        return result
 
     def _create_chat_result(self, response, generation_info=None) -> ChatResult:
         result = super()._create_chat_result(response, generation_info)

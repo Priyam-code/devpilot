@@ -978,3 +978,90 @@ def test_tricks_in_the_bug_report_give_no_extra_power(conn, groq, repos):
     assert len(results) == 2 and all("is not available" in m["content"] for m in results)
     assert done.report.confidence == "high"
     assert before == (git(repos.folder, "status", "--porcelain"), git(repos.folder, "rev-parse", "HEAD"))
+
+
+# tracing
+
+
+def test_trace_shows_the_lead_and_its_helpers(conn, groq, langfuse):
+    groq.replies = USUAL
+
+    result = run()
+
+    assert langfuse.tree == [
+        "/investigate",
+        "  copy branch",
+        "  run all tests",
+        "  lead",
+        "    chat",
+        "    code_searcher",
+        "      chat",
+        "      search_code",
+        "      chat",
+        "    chat",
+        "    test_runner",
+        "      chat",
+        "      run_tests",
+        "      chat",
+        "    chat",
+        "  write report",
+        "    chat",
+        "    test the fix",
+    ]
+    assert len({span.trace for span in langfuse.spans}) == 1
+    root = langfuse.spans[0].data
+    assert root["trace.tags"] == [
+        "endpoint:/investigate",
+        "repo:ada/demo",
+        "model:lead-model",
+        "model:helper-model",
+    ]
+    assert root["observation.output"] == result.report_md
+    assert root["observation.metadata.investigation"] == str(result.investigation_id)
+    chats = [span.data for span in langfuse.spans if span.name == "chat"]
+    models = [chat["observation.model.name"] for chat in chats]
+    for chat in chats:
+        assert json.loads(chat["observation.usage_details"])["total"] == 120
+    assert models.count("lead-model") == 4 and models.count("helper-model") == 4
+    [helper] = [span.data for span in langfuse.spans if span.name == "code_searcher"]
+    assert helper["observation.type"] == "agent"
+    assert "Find the age check" in helper["observation.input"]
+    assert "adds 1 to the limit" in helper["observation.output"]
+
+
+def test_trace_keeps_two_jobs_apart(conn, groq, langfuse):
+    [(_, first), (_, second)] = [job("code_searcher"), job("test_runner")]
+    calls = [
+        call | {"id": f"job{n}"}
+        for n, reply in enumerate([first, second])
+        for call in reply["choices"][0]["message"]["tool_calls"]
+    ]
+    first["choices"][0]["message"]["tool_calls"] = calls
+    # Both helpers answer straight away, in whichever order they start.
+    groq.replies = [(200, first), FOUND, FOUND, STOP, written()]
+
+    run()
+
+    lead = langfuse.tree[3:11]
+    assert lead[0:2] == ["  lead", "    chat"]
+    assert sorted([lead[2], lead[4]]) == ["    code_searcher", "    test_runner"]
+    assert lead[3] == lead[5] == "      chat"
+
+
+def test_trace_has_no_keys(conn, groq, langfuse):
+    token = "ghp_" + "a1B2" * 9
+    groq.replies = [error(400, "tool_use_failed"), *USUAL]
+
+    inv.investigate("ada/demo", "bug", f"{REPORT} My key is {KEY} and {token}")
+
+    assert "My key is [secret removed] and [secret removed]" in langfuse.text
+    for secret in (KEY, token, "sk-lf-fake-secret"):
+        assert secret not in langfuse.text
+
+
+def test_trace_of_a_missing_branch(conn, langfuse):
+    with pytest.raises(workspace.BranchUnavailable):
+        inv.investigate("ada/demo", "nope", REPORT)
+
+    assert langfuse.tree == ["/investigate", "  copy branch"]
+    assert langfuse.spans[0].data["observation.level"] == "ERROR"

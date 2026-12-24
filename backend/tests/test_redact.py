@@ -16,6 +16,7 @@ SECRETS = {
     "groq": "gsk_" + RANDOM,
     "google": "AIza" + RANDOM[:35],
     "openai": "sk-proj-" + RANDOM,
+    "langfuse": "pk-lf-12345678-1234-1234-1234-123456789abc",
     "aws": "AKIA" + "ABCD1234" * 2,
     "slack": "xoxb-" + "123456789-abcdef",
     "jwt": "eyJ" + "hbGciOiJIUzI1" + ".eyJzdWIi.c2ln",

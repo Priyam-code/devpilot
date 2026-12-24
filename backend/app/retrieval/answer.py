@@ -3,7 +3,7 @@
 import re
 from dataclasses import asdict, dataclass, replace
 
-from app import llm
+from app import llm, tracing
 from app.config import get_settings
 from app.db import connect
 from app.retrieval.search import SearchResult, hybrid_search, vector_search
@@ -54,10 +54,19 @@ class Answer:
 
 def ask(repo_id: int, question: str) -> Answer:
     """Answer a question about an ingested repo."""
-    _check_repo_is_ready(repo_id)
+    repo = _check_repo_is_ready(repo_id)
+    with tracing.trace("/ask", repo, ["chat_model"], input=question) as step:
+        result = _ask(repo_id, question)
+        step.update(output=result.answer)
+    return result
+
+
+def _ask(repo_id: int, question: str) -> Answer:
     settings = get_settings()
     search = hybrid_search if settings.search_method == "hybrid" else vector_search
-    chunks = fit_chunks(search(repo_id, question, settings.top_k))
+    with tracing.span("search", "retriever", input=question) as step:
+        chunks = fit_chunks(search(repo_id, question, settings.top_k))
+        step.update(output=[chunk.label for chunk in chunks])
     if not chunks:
         return Answer(NOT_FOUND, [])
 
@@ -119,12 +128,14 @@ def is_cited(chunk: SearchResult, answer: str) -> bool:
     return bool(re.search(rf"(?<![\w./-]){re.escape(chunk.label)}(?!\d)", answer))
 
 
-def _check_repo_is_ready(repo_id: int) -> None:
+def _check_repo_is_ready(repo_id: int) -> str:
+    """Return the repo as owner/name, or raise an error if it can't be used."""
     with connect() as conn:
         row = conn.execute(
-            "SELECT status FROM repos WHERE id = %s", [repo_id]
+            "SELECT status, git_url FROM repos WHERE id = %s", [repo_id]
         ).fetchone()
     if row is None:
         raise RepoNotFound(f"There is no repo with id {repo_id}")
     if row[0] != "ready":
         raise RepoNotReady(f"This repo isn't ready. Its status is: {row[0]}")
+    return row[1].removeprefix("https://github.com/")
