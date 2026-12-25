@@ -2,7 +2,15 @@
 
 [![Tests](https://github.com/Priyam-code/devpilot/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/Priyam-code/devpilot/actions/workflows/tests.yml)
 
-An AI engineering teammate for a Python codebase. It answers questions about a repo and cites the code it used.
+An AI engineering teammate for a Python codebase. It answers questions about a repo and cites the code it used. It also triages GitHub issues and investigates bugs.
+
+**[Open the live demo](https://devpilot-demo-d5s0.onrender.com)**
+
+- **Without a key** you can watch a recorded bug investigation and read how it works.
+- **With a demo key** you can ask questions and triage issues.
+- The free server falls asleep when nobody uses it, so the first visit can take about a minute.
+
+Built with Python, FastAPI, Postgres with pgvector, LangGraph and Docker, using only free AI APIs.
 
 ## Phase 2 results
 
