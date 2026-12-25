@@ -110,7 +110,7 @@ Render doesn't describe in its docs how it passes on visitors' addresses, so che
 
 ## Step 6: share it
 
-Give people the address of the `/docs` page, the demo key, and the `repo_id`. For example: "Click Authorize, paste the key, open `/ask`, click Try it out, and ask about repo 1."
+Give people the web address, the demo key, and the `repo_id`. The address opens the `/docs` page by itself. For example: "Click Authorize, paste the key, open `/ask`, click Try it out, and ask about repo 1."
 
 ## Good to know
 

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -60,6 +61,13 @@ async def note_endpoint(request: Request) -> None:
 app = FastAPI(
     title="DevPilot", lifespan=lifespan, dependencies=[Depends(note_endpoint)]
 )
+
+
+# Not listed in /docs, because it only leads there.
+@app.get("/", include_in_schema=False)
+def home() -> RedirectResponse:
+    """Send visitors who open the main link to the API page."""
+    return RedirectResponse("/docs")
 
 
 class HealthResponse(BaseModel):

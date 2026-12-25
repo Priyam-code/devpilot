@@ -403,7 +403,7 @@ A lower score isn't always our fault: the run uses the newest itsdangerous code 
 
 | Route | In the demo |
 |---|---|
-| `/health`, `/docs` | open |
+| `/`, `/docs`, `/health` | open (`/` leads to `/docs`) |
 | `/ask`, `/triage`, `/usage` | need the key |
 | `/investigate`, `/actions`, `/repos`, `/health/llm` | turned off |
 

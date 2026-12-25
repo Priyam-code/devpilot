@@ -30,6 +30,7 @@ TRIAGED = TriageResult(5, TRIAGE, [])
 # What each route does in the demo. A new route has to be added here, so nobody can
 # forget to decide.
 ROUTES = {
+    "/": "open",
     "/health": "open",
     "/health/llm": "off",
     "/usage": "key",
@@ -164,6 +165,14 @@ def test_docs_page_has_an_authorize_button():
         if {name: []} in route.get("security", [])
     }
     assert protected == {path for path, rule in ROUTES.items() if rule == "key"}
+
+
+@pytest.mark.parametrize("mode", ["demo", "local"])
+def test_the_main_link_leads_to_the_docs(settings, mode):
+    settings.deploy_mode = mode
+    response = visit("GET", "/", key=None, follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (307, "/docs")
+    assert "swagger" in visit("GET", "/", key=None).text
 
 
 def test_health_needs_no_key(settings, monkeypatch):
