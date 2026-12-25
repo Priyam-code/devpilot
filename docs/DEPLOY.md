@@ -52,7 +52,7 @@ If Render doesn't accept an empty value, type `none`. Then delete that variable 
 
 **Never add `GITHUB_WRITE_TOKEN`.** The demo must not be able to write to GitHub. The app drops it in demo mode, but a token that isn't there can't be stolen.
 
-4. Start it. The first build takes several minutes. When the app is **Live**, copy its web address, for example `https://devpilot-demo.onrender.com`.
+4. Start it. The first build takes several minutes. When the app is **Live**, copy its web address from the top of the app's page. **Don't guess it.** Render adds extra letters if a name is taken, and `devpilot-demo.onrender.com` already belongs to someone else.
 
 ## Step 4: add a repo
 
@@ -76,10 +76,10 @@ Remove-Item Env:DATABASE_URL
 
 ## Step 5: check it
 
-Use your own web address and demo key:
+Use the web address from step 3. Check it twice, because these commands send your demo key there:
 
 ```powershell
-$url = "https://devpilot-demo.onrender.com"
+$url = Read-Host "Paste your own web address from Render, without a / at the end"
 ```
 
 ```powershell
