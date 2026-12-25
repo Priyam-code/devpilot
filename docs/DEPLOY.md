@@ -129,6 +129,7 @@ Look at the **Logs** page on Render first.
 |---|---|
 | `DEMO_API_KEY must be set` | Fill it in on the **Environment** page |
 | `Field required`, with a name such as `chat_model` | That variable is missing |
+| The page says the key didn't work | It must be the same as `DEMO_API_KEY` on the **Environment** page. After a change there, choose the save option that also deploys. |
 | `connection failed` or `password authentication failed` | Copy the address from Neon again |
 | `/health` says `unreachable` | The database can't be reached. Check on Neon if the project still exists. |
 | "The free AI service is busy or used up" | The reason is in the logs. Often the free quota is used up for now. |

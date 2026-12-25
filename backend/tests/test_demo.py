@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from openai import OpenAIError
@@ -192,6 +193,24 @@ def test_demo_mode_does_not_start_without_a_key():
     with pytest.raises(ValidationError, match="DEMO_API_KEY must be set") as error:
         make_settings(deploy_mode="demo", demo_api_key="", groq_api_key="secret-groq-key")
     assert "secret-groq-key" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "pasted", ["the-key\n", " the-key", "the-key\r\n\n", '"the-key"', "'the-key' ", "\ufeffthe-key\u200b"]
+)
+def test_a_key_pasted_with_extra_characters_still_works(monkeypatch, pasted):
+    """On a host's website you can't see the empty line behind a key."""
+    settings = make_settings(deploy_mode="demo", demo_api_key=pasted)
+    monkeypatch.setattr(demo, "get_settings", lambda: settings)
+    demo.require_key("the-key")
+    with pytest.raises(HTTPException):
+        demo.require_key("the-other-key")
+
+
+@pytest.mark.parametrize("nothing", [" ", "\n", '""'])
+def test_a_key_of_only_invisible_characters_is_no_key(nothing):
+    with pytest.raises(ValidationError, match="DEMO_API_KEY must be set"):
+        make_settings(deploy_mode="demo", demo_api_key=nothing)
 
 
 # GitHub writing

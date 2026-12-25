@@ -6,6 +6,7 @@ be left out.
 """
 
 import os
+import string
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -14,12 +15,16 @@ from pydantic import (
     BeforeValidator,
     Field,
     SecretStr,
+    field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The length of every vector. The database columns have the same size.
 EMBED_DIMENSIONS = 768
+
+# Spaces, line breaks, and characters that show nothing at all
+INVISIBLE = string.whitespace + "\u00a0\u200b\ufeff"
 
 
 class Settings(BaseSettings):
@@ -83,6 +88,20 @@ class Settings(BaseSettings):
     # How /ask finds code, and how many chunks it sends to the chat model.
     search_method: Literal["vector", "hybrid"] = "vector"
     top_k: int = Field(default=10, ge=1, le=50)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def clean(cls, value: object) -> object:
+        """Drop what is easily pasted along with a value on a host's website.
+
+        A key with an empty line behind it looks right there, but never matches.
+        """
+        if not isinstance(value, str):
+            return value
+        value = value.strip(INVISIBLE)
+        if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip(INVISIBLE)
+        return value
 
     @model_validator(mode="after")
     def fill_in_ask_model(self) -> "Settings":

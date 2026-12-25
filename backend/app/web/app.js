@@ -28,7 +28,7 @@ function icon(name) {
   return svg;
 }
 
-const state = { demo: false, repos: [], repo: null, view: "ask", answered: false, reveal: null, run: null, player: null };
+const state = { demo: false, repos: [], repo: null, view: "ask", waiting: null, answered: false, reveal: null, run: null, player: null };
 
 // ---------- talking to the backend ----------
 
@@ -106,6 +106,7 @@ function showKey() {
 
 $("key-chip").addEventListener("click", () => openKey());
 $("key-cancel").addEventListener("click", () => $("key-dialog").close());
+$("key-dialog").addEventListener("close", () => { state.waiting = null; });
 $("key-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const key = $("key").value.trim();
@@ -114,8 +115,13 @@ $("key-form").addEventListener("submit", (event) => {
   if (!/^[\x21-\x7e]+$/.test(key)) { $("key-error").textContent = "That key has characters a key can't have."; return; }
   demoKey = key;
   memory.set("devpilot-key", key);
+  // The request that needed the key goes out again by itself.
+  const form = state.waiting;
+  state.waiting = null;
   $("key-dialog").close();
   showKey();
+  $("ask-error").textContent = $("triage-error").textContent = "";
+  form?.requestSubmit();
 });
 
 // ---------- moving between screens ----------
@@ -396,6 +402,7 @@ $("ask-form").addEventListener("submit", (event) => {
       // Don't pull people away if they went to another screen while they waited.
       if (state.view === "ask") location.hash = "result";
     } catch (problem) {
+      if (problem.status === 401) state.waiting = event.target;
       if (state.repo?.id === repo.id) $("ask-error").textContent = problem.message;
     }
   });
@@ -494,6 +501,7 @@ $("triage-form").addEventListener("submit", (event) => {
       const done = await call("/triage", { repo: name, issue_number: number });
       if (state.repo?.id === repo.id) showTriage(done, name, number);
     } catch (problem) {
+      if (problem.status === 401) state.waiting = event.target;
       if (state.repo?.id === repo.id) error.textContent = problem.message;
     }
   });
