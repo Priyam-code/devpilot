@@ -278,6 +278,15 @@ def test_ask_model_defaults_to_the_chat_model(fake, monkeypatch):
     )
 
 
+@pytest.mark.parametrize("name", ["LANGFUSE_BASE_URL", "LANGFUSE_HOST"])
+def test_both_names_for_the_langfuse_address(monkeypatch, name):
+    for other in ("LANGFUSE_BASE_URL", "LANGFUSE_HOST"):
+        monkeypatch.delenv(other)
+    assert make_settings().langfuse_base_url == ""
+    monkeypatch.setenv(name, "https://langfuse.test")
+    assert make_settings().langfuse_base_url == "https://langfuse.test"
+
+
 def test_search_settings(monkeypatch):
     monkeypatch.delenv("SEARCH_METHOD", raising=False)
     monkeypatch.delenv("TOP_K", raising=False)

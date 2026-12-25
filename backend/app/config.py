@@ -9,7 +9,13 @@ import os
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator, Field, SecretStr, model_validator
+from pydantic import (
+    AliasChoices,
+    BeforeValidator,
+    Field,
+    SecretStr,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The length of every vector. The database columns have the same size.
@@ -28,6 +34,9 @@ class Settings(BaseSettings):
     # Requests for each visitor in an hour, and model calls for all of them in 24.
     demo_hourly_requests: int = Field(default=10, ge=1)
     demo_daily_calls: int = Field(default=30, ge=1)
+    # The header with the visitor's address, if a host puts a proxy in front of the
+    # app. It must be one that visitors can't fake.
+    visitor_ip_header: str = ""
 
     # SecretStr shows as ********** if it is ever printed or logged.
     database_url: SecretStr
@@ -54,7 +63,10 @@ class Settings(BaseSettings):
     # Tracing is off unless all three are set. See tracing.py.
     langfuse_public_key: SecretStr = SecretStr("")
     langfuse_secret_key: SecretStr = SecretStr("")
-    langfuse_base_url: str = ""
+    # Langfuse's own guides use both names.
+    langfuse_base_url: str = Field(
+        default="", validation_alias=AliasChoices("langfuse_base_url", "langfuse_host")
+    )
 
     # The free limits for 24 hours, for each Groq model. See usage.py.
     groq_daily_calls: int = Field(default=100, ge=1)

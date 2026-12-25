@@ -70,10 +70,6 @@ jobs:
       - name: Install requirements
         run: pip install -r backend/requirements.txt
 
-      # The app clones repos into /data, which doesn't exist here yet.
-      - name: Make the folder for cloned repos
-        run: sudo install -d -o "$USER" /data
-
       - name: Ingest itsdangerous
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

@@ -50,6 +50,7 @@ def settings(monkeypatch):
         demo_api_key=SecretStr(KEY),
         demo_hourly_requests=3,
         demo_daily_calls=20,
+        visitor_ip_header="",
     )
     monkeypatch.setattr(demo, "get_settings", lambda: fake)
     return fake
@@ -74,7 +75,7 @@ def work(monkeypatch):
 
 def visit(method, path, key=KEY, ip="203.0.113.7", **options):
     if key is not None:
-        options["headers"] = {"X-API-Key": key}
+        options.setdefault("headers", {})["X-API-Key"] = key
     client = TestClient(
         app,
         base_url="http://127.0.0.1:8000",
@@ -150,6 +151,19 @@ def test_the_right_key_works(settings, conn):
     assert ask().json()["answer"] == "It loads."
     assert triage().status_code == 200
     assert visit("GET", "/usage").status_code == 200
+
+
+def test_docs_page_has_an_authorize_button():
+    docs = visit("GET", "/openapi.json", key=None).json()
+    [(name, scheme)] = docs["components"]["securitySchemes"].items()
+    assert (scheme["type"], scheme["in"], scheme["name"]) == ("apiKey", "header", "X-API-Key")
+    protected = {
+        path
+        for path, methods in docs["paths"].items()
+        for route in methods.values()
+        if {name: []} in route.get("security", [])
+    }
+    assert protected == {path for path, rule in ROUTES.items() if rule == "key"}
 
 
 def test_health_needs_no_key(settings, monkeypatch):
@@ -350,6 +364,23 @@ def test_addresses(settings, conn):
     assert visitors[0] == visitors[1]
     assert len(set(visitors)) == 4
     assert not any("203" in visitor and "." in visitor for visitor in visitors)
+
+
+def test_address_behind_a_proxy(settings, conn):
+    # Everyone comes from the proxy's address, so only the header tells them apart.
+    settings.visitor_ip_header = "CF-Connecting-IP"
+    for ip in ("203.0.113.1", "203.0.113.2"):
+        for n in range(3):
+            # Visitors can fake this one, so it must not matter.
+            headers = {"CF-Connecting-IP": ip, "X-Forwarded-For": f"9.9.9.{n}"}
+            assert ask(ip="10.0.0.1", headers=headers).status_code == 200
+        assert ask(ip="10.0.0.1", headers=headers).status_code == 429
+
+
+def test_a_missing_address_header_does_not_remove_the_limit(settings, conn):
+    settings.visitor_ip_header = "CF-Connecting-IP"
+    codes = [ask(ip="10.0.0.1").status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
 
 
 def test_old_visits_are_deleted(settings, conn):

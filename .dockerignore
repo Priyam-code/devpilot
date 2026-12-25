@@ -1,0 +1,7 @@
+# Never send these to Docker when it builds the image. First ignore everything, then
+# allow only what the image needs, so .env can't end up in it by accident.
+*
+!backend/requirements.txt
+!backend/app
+!mcp-servers
+**/__pycache__

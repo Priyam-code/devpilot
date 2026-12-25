@@ -234,13 +234,15 @@ def clone(monkeypatch, tmp_path):
     monkeypatch.setattr(ingest, "clone_repo", fake_clone)
 
 
-def test_ingest_command(conn, clone, capfd):
+def test_ingest_command(conn, clone, capfd, tmp_path):
     ingest_repo.main("https://github.com/ada/demo")
 
     output = capfd.readouterr().out
     assert "1 files, 1 chunks, 1 embedded" in output
+    assert f"This is repo_id {run_evals.find_repo(conn, 'demo')}" in output
     assert re.search(r"Commit \w+ from \d{4}-\d\d-\d\d", output)
-    assert run_evals.find_repo(conn, "demo")
+    # The clones that the app itself uses are left alone.
+    assert not (tmp_path / "repos").exists()
 
 
 def test_ingest_command_never_shows_the_key(conn, clone, embed, monkeypatch):

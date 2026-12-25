@@ -14,7 +14,13 @@ from unittest.mock import MagicMock
 # Turns tracing off for every test, even if .env has real keys. This has to come
 # before anything reads the settings.
 os.environ |= dict.fromkeys(
-    ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL"], ""
+    [
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "LANGFUSE_BASE_URL",
+        "LANGFUSE_HOST",
+    ],
+    "",
 )
 
 # Tests start in local mode, whatever .env says.

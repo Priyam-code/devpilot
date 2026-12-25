@@ -417,9 +417,8 @@ A lower score isn't always our fault: the run uses the newest itsdangerous code 
 
 If a limit is reached, the visitor reads when to try again. If Groq or Gemini fails, they get a short friendly message, and the details are only in the logs.
 
-**Before you put it online**
+**To put it online for free,** follow [docs/DEPLOY.md](docs/DEPLOY.md). It uses Render for the app and Neon for the database.
 
-- **Check how the host passes on addresses.** Many hosts put a middleman in front of the app. Then all visitors can look like one, and share one limit. The daily cap still works.
-- **Add repos yourself**, with `docker compose exec api python /evals/ingest_repo.py <git url>`.
+- **Behind a host's proxy,** all visitors seem to come from one address. `VISITOR_IP_HEADER` names the header with the real one. It must be a header that visitors can't fake: `X-Forwarded-For` can be faked on Render, so we use `CF-Connecting-IP`.
 - **Leave the Langfuse keys empty**, or tell visitors that their questions are saved there.
-- The caps count requests, not retries. A call that Groq refuses can be tried again up to 2 times by itself.
+- **The caps count requests, not retries.** A call that Groq refuses can be tried again up to 2 times by itself.

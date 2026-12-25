@@ -22,7 +22,10 @@ services:
 
   # The FastAPI backend.
   api:
-    build: ./backend
+    # Builds from this folder, because the image also needs mcp-servers.
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     # Same server as the Dockerfile, plus --reload to pick up code changes.
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     env_file: .env

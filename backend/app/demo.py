@@ -29,7 +29,12 @@ from app.db import connect
 logger = logging.getLogger(__name__)
 
 # Reads the header, and gives the /docs page its "Authorize" button.
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+api_key_header = APIKeyHeader(
+    name="X-API-Key",
+    scheme_name="Demo key",
+    description="The key you got for the demo. Your own local copy needs none.",
+    auto_error=False,
+)
 
 TURNED_OFF = "This is turned off in the demo. It only works on your own copy of DevPilot."
 WRONG_KEY = "Please send the demo's key in the X-API-Key header."
@@ -90,14 +95,18 @@ def count_visit(
 
 def _visitor(request: Request) -> str:
     """The visitor's internet address, scrambled so we don't keep the real one."""
+    settings = get_settings()
     address = request.client.host if request.client else ""
+    if settings.visitor_ip_header:
+        # Without the header, all visitors share one limit, which is the safe side.
+        address = request.headers.get(settings.visitor_ip_header, address)
     try:
         if (ip := ipaddress.ip_address(address)).version == 6:
             # One home gets a whole block of these, so count the block as one.
             address = str(ipaddress.ip_network((ip, 64), strict=False))
     except ValueError:
         pass
-    key = get_settings().demo_api_key.get_secret_value()
+    key = settings.demo_api_key.get_secret_value()
     return hmac.new(key.encode(), address.encode(), hashlib.sha256).hexdigest()
 
 

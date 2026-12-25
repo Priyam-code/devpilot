@@ -1,0 +1,50 @@
+# Tells Render how to run the demo. See docs/DEPLOY.md for the steps.
+services:
+  - type: web
+    name: devpilot-demo
+    runtime: docker
+    plan: free
+    # The closest one to India. It can't be changed after the first deploy.
+    region: singapore
+    # The build needs mcp-servers too, so it starts from the top folder.
+    dockerContext: .
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /health
+    envVars:
+      # Settings that aren't secret.
+      - key: DEPLOY_MODE
+        value: demo
+      - key: GROQ_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: GEMINI_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
+      # Cloudflare, which sits in front of Render, puts the visitor's address here.
+      - key: VISITOR_IP_HEADER
+        value: CF-Connecting-IP
+
+      # "sync: false" means that Render asks you for the value, so it's in no file.
+      # Never add GITHUB_WRITE_TOKEN: the demo must not be able to write to GitHub.
+      - key: DATABASE_URL
+        sync: false
+      - key: DEMO_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CHAT_MODEL
+        sync: false
+      - key: SUBAGENT_MODEL
+        sync: false
+      - key: ASK_MODEL
+        sync: false
+      - key: EMBED_MODEL
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: LANGFUSE_SECRET_KEY
+        sync: false
+      - key: LANGFUSE_HOST
+        sync: false
