@@ -28,13 +28,14 @@ TRIAGE = Triage(
 TRIAGED = TriageResult(5, TRIAGE, [])
 
 # What each route does in the demo. A new route has to be added here, so nobody can
-# forget to decide.
+# forget to decide. If a path has two methods with different rules, name the method.
 ROUTES = {
     "/": "open",
     "/health": "open",
     "/health/llm": "off",
     "/usage": "key",
-    "/repos": "off",
+    "GET /repos": "open",
+    "POST /repos": "off",
     "/ask": "key",
     "/triage": "key",
     "/investigate": "off",
@@ -100,13 +101,19 @@ def triage(**options):
 
 def routes():
     found = [route for route in app.routes if isinstance(route, APIRoute)]
-    assert {route.path for route in found} == set(ROUTES)
-    return [(method, r.path) for r in found for method in r.methods]
+    pairs = [(method, route.path) for route in found for method in route.methods]
+    used = {f"{m} {path}" if f"{m} {path}" in ROUTES else path for m, path in pairs}
+    assert used == set(ROUTES)
+    return pairs
+
+
+def rule(method, path):
+    return ROUTES.get(f"{method} {path}") or ROUTES[path]
 
 
 def test_risky_routes_are_turned_off(settings, work):
     for method, path in routes():
-        if ROUTES[path] == "off":
+        if rule(method, path) == "off":
             response = visit(method, path, json={})
             assert (response.status_code, response.json()["detail"]) == (
                 403,
@@ -139,7 +146,7 @@ def test_triage_saves_no_proposals(settings, conn, monkeypatch):
 @pytest.mark.parametrize("key", [None, "", "wrong", KEY[:-1], KEY + "x", KEY.upper(), b"\xff"])
 def test_wrong_keys_are_refused(settings, work, key):
     for method, path in routes():
-        if ROUTES[path] == "key":
+        if rule(method, path) == "key":
             response = visit(method, path, key=key, json={})
             assert (response.status_code, response.json()["detail"]) == (
                 401,
@@ -167,12 +174,8 @@ def test_docs_page_has_an_authorize_button():
     assert protected == {path for path, rule in ROUTES.items() if rule == "key"}
 
 
-@pytest.mark.parametrize("mode", ["demo", "local"])
-def test_the_main_link_leads_to_the_docs(settings, mode):
-    settings.deploy_mode = mode
-    response = visit("GET", "/", key=None, follow_redirects=False)
-    assert (response.status_code, response.headers["location"]) == (307, "/docs")
-    assert "swagger" in visit("GET", "/", key=None).text
+def test_visitors_see_the_repos_without_a_key(settings, conn):
+    assert visit("GET", "/repos", key=None).json() == {"demo": True, "repos": []}
 
 
 def test_health_needs_no_key(settings, monkeypatch):

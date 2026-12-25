@@ -3,10 +3,12 @@
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -40,6 +42,7 @@ from app.llm import (
     check_subagent,
     safe_message,
 )
+from app.repos import Repo, list_repos
 from app.retrieval.answer import Answer, RepoNotFound, RepoNotReady, ask
 
 
@@ -63,11 +66,41 @@ app = FastAPI(
 )
 
 
-# Not listed in /docs, because it only leads there.
+WEB_FOLDER = Path(__file__).parent / "web"
+
+PAGE_HEADERS = {
+    # What the page may load. Text from a model or a repo can never run as code here,
+    # and no other website can show our page inside its own.
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; connect-src 'self'; "
+        "img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'; "
+        "frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    # The browser asks each time if the file changed, so nobody sees an old page.
+    "Cache-Control": "no-cache",
+}
+
+
+class PageFiles(StaticFiles):
+    """The page's styles, script and saved example."""
+
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers.update(PAGE_HEADERS)
+        return response
+
+
+app.mount("/web", PageFiles(directory=WEB_FOLDER), name="web")
+
+
+# Not listed in /docs, because it is for people and not for programs.
 @app.get("/", include_in_schema=False)
-def home() -> RedirectResponse:
-    """Send visitors who open the main link to the API page."""
-    return RedirectResponse("/docs")
+def home() -> FileResponse:
+    """Show the web page."""
+    return FileResponse(WEB_FOLDER / "index.html", headers=PAGE_HEADERS)
 
 
 class HealthResponse(BaseModel):
@@ -127,6 +160,20 @@ def health_llm() -> LLMHealthResponse:
 def get_usage() -> usage.Usage:
     """Show the model calls and tokens of the last 24 hours against the limits."""
     return usage.get_usage()
+
+
+class RepoList(BaseModel):
+    # The page hides what is turned off in the demo.
+    demo: bool
+    repos: list[Repo]
+
+
+# Open in the demo too, so visitors see what they can ask about. It only names
+# public repos.
+@app.get("/repos")
+def get_repos() -> RepoList:
+    """List the repos that were added, and whether they are ready for questions."""
+    return RepoList(demo=demo.is_on(), repos=list_repos())
 
 
 class RepoRequest(BaseModel):

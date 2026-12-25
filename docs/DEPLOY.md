@@ -92,7 +92,7 @@ $key = Read-Host "Paste the demo key"
 curl.exe "$url/health"
 ```
 
-**2. Does it answer?** Open `/docs` on your web address in the browser. Click **Authorize**, paste the demo key, and try `/ask` with `repo_id` 1. This uses 1 Groq call, and usually 1 Gemini call.
+**2. Does it answer?** Open your web address in the browser. Click **Add demo key**, paste the key, and ask one of the example questions. This uses 1 Groq call, and usually 1 Gemini call.
 
 **3. Are the risky parts off?** Try `/actions` on the same page. It must say "This is turned off in the demo".
 
@@ -110,7 +110,7 @@ Render doesn't describe in its docs how it passes on visitors' addresses, so che
 
 ## Step 6: share it
 
-Give people the web address, the demo key, and the `repo_id`. The address opens the `/docs` page by itself. For example: "Click Authorize, paste the key, open `/ask`, click Try it out, and ask about repo 1."
+Give people the web address and the demo key. For example: "Click Add demo key, paste the key, and ask a question."
 
 ## Good to know
 

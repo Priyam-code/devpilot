@@ -403,15 +403,15 @@ A lower score isn't always our fault: the run uses the newest itsdangerous code 
 
 | Route | In the demo |
 |---|---|
-| `/`, `/docs`, `/health` | open (`/` leads to `/docs`) |
+| `/` (the web page), `GET /repos`, `/docs`, `/health` | open |
 | `/ask`, `/triage`, `/usage` | need the key |
-| `/investigate`, `/actions`, `/repos`, `/health/llm` | turned off |
+| `/investigate`, `/actions`, `POST /repos`, `/health/llm` | turned off |
 
 **Why each protection is there**
 
 - **Risky routes are turned off.** Strangers could otherwise run code on the server, write to GitHub in your name, or fill the database with huge repos. `/triage` still works, but proposes no actions.
 - **The write token is dropped at the start**, and the write tools refuse by themselves too. Leaving the token out of the demo server's `.env` is still the safest, because then there is nothing to steal.
-- **The key** (`DEMO_API_KEY`, sent in the `X-API-Key` header) keeps out bots that find the address. Demo mode doesn't start without one. On the `/docs` page, enter it with the **Authorize** button.
+- **The key** (`DEMO_API_KEY`, sent in the `X-API-Key` header) keeps out bots that find the address. Demo mode doesn't start without one. On the web page, enter it with **Add demo key**, and on `/docs` with **Authorize**.
 - **The limit per visitor** (10 requests an hour) stops one person from using up everything.
 - **The daily cap** (30 model calls in 24 hours, for everyone together) protects the free quota when the key gets shared. `/ask` counts as 1 and `/triage` as 8, the most it can use. Saved answers don't count here.
 
